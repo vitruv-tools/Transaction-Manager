@@ -3,27 +3,19 @@ package tools.vitruv.transactions.management.locking;
 /**
  * Lock mode, how a {@link Lock} should be treated.
  *
- * <p>{@link #SHARED} allows multiple transactions for reading,
- * {@link #EXCLUSIVE} allows one writing transaction.
- * The modes follow multi-granularity locking: intention modes announce shared or exclusive
+ * <p>The modes follow multi-granularity locking: intention modes announce shared or exclusive
  * locks on finer-grained nodes below the locked one (e.g. a feature of the locked element, or an
- * element of a locked type),
- *
- * <p>Compatibility matrix (see {@link #isCompatibleWith(LockMode)}):
+ * element of a locked type), {@link #SHARED} allows concurrent readers, {@link #EXCLUSIVE} a
+ * single writer. Compatibility (see {@link #isCompatibleWith(LockMode)}):
  *
  * <pre>
  *                                IS   IX   S    SIX  X
  *   INTENTION_SHARED (IS)        yes  yes  yes  yes  no
- *   SHARED_INTENSIONAL_EXCL.(IX) yes  yes  no   no   no
+ *   INTENTION_EXCLUSIVE (IX)     yes  yes  no   no   no
  *   SHARED (S)                   yes  no   yes  no   no
- *   SHARED_WITH_INTENTION_EXCL.  yes  no   no   no   no
+ *   SHARED_INTENTION_EXCL. (SIX) yes  no   no   no   no
  *   EXCLUSIVE (X)                no   no   no   no   no
  * </pre>
- *
- * <p>{@link #SHARED_INTENSIONAL_EXCLUSIVE} keeps its original semantics: it may be held by several
- * transactions at once and announces exclusive locks below, i.e. it behaves like the classic
- * intention-exclusive (IX) mode. The classic SIX mode (shared, plus exclusive locks below) is
- * {@link #SHARED_WITH_INTENTION_EXCLUSIVE}.
  */
 public enum LockMode {
   /**
@@ -32,21 +24,21 @@ public enum LockMode {
    */
   INTENTION_SHARED(),
   /**
-   * SHARED_INTENSIONAL_EXCLUSIVE (SIX):
+   * INTENSIONAL_EXCLUSIVE (IX):
    * The locked element itself is shared by multiple transactions,
    * but for at least one of its children, there is an EXCLUSIVE lock.
    */
-  SHARED_INTENSIONAL_EXCLUSIVE(),
+  INTENTION_EXCLUSIVE(),
   /**
    * SHARED (S):
    * Can be locked by multiple transactions.
    */
   SHARED(),
   /**
-   * Shared, and exclusive locks on finer-grained nodes below (classic SIX): e.g. reading all
+   * Shared, and exclusive locks on finer-grained nodes below (SIX): e.g. reading all
    * instances of a class while writing a feature of some of them.
    */
-  SHARED_WITH_INTENTION_EXCLUSIVE(),
+  SHARED_INTENTION_EXCLUSIVE(),
   /**
    * Exclusive (X):
    * This lock can only be held by one transaction.
@@ -67,10 +59,10 @@ public enum LockMode {
     if (this == INTENTION_SHARED || other == INTENTION_SHARED) {
       return true;
     }
-    if (this == SHARED_WITH_INTENTION_EXCLUSIVE || other == SHARED_WITH_INTENTION_EXCLUSIVE) {
+    if (this == SHARED_INTENTION_EXCLUSIVE || other == SHARED_INTENTION_EXCLUSIVE) {
       return false;
     }
-    // remaining: SHARED_INTENSIONAL_EXCLUSIVE and SHARED
+    // remaining: INTENSIONAL_EXCLUSIVE and SHARED
     return this == other;
   }
 
@@ -81,7 +73,7 @@ public enum LockMode {
    */
   public LockMode toIntentionalMode() {
     return this == SHARED || this == INTENTION_SHARED
-        ? INTENTION_SHARED : SHARED_INTENSIONAL_EXCLUSIVE;
+        ? INTENTION_SHARED : INTENTION_EXCLUSIVE;
   }
 
   /**
@@ -101,7 +93,7 @@ public enum LockMode {
     if (l1 == EXCLUSIVE || l2 == EXCLUSIVE) {
       return EXCLUSIVE;
     }
-    // two different ones of SHARED_INTENSIONAL_EXCLUSIVE, SHARED, SHARED_WITH_INTENTION_EXCLUSIVE
-    return SHARED_WITH_INTENTION_EXCLUSIVE;
+    // two different ones of INTENTION_EXCLUSIVE, SHARED, SHARED_INTENTION_EXCLUSIVE
+    return SHARED_INTENTION_EXCLUSIVE;
   }
 }

@@ -1,6 +1,7 @@
 package tools.vitruv.transactions.management.locking;
 
 import java.util.List;
+import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.atomic.eobject.CreateEObject;
 import tools.vitruv.change.atomic.eobject.DeleteEObject;
@@ -27,46 +28,47 @@ public final class ModelLevelLockComputer implements LockComputer {
    * Computes the required {@link Lock}s that an {@link EChange} requires.
    *
    * @param change {@link EChange}
-   * @param <E> Element type
    * @return {@link List} of {@link Lock}s
    */
-  public <E> List<Lock<E>> computeLocksFor(EChange<E> change) {
-    if (change instanceof CreateEObject<E> c) {
+  @Override
+  public List<Lock<EObject>> locksFor(EChange<EObject> change) {
+    if (change instanceof CreateEObject<EObject> c) {
       return List.of(
           new ElementLock<>(c.getAffectedElement(), LockMode.EXCLUSIVE)
       );
     }
-    if (change instanceof DeleteEObject<E> d) {
+    if (change instanceof DeleteEObject<EObject> d) {
       return List.of(
-          new ElementLock<>(d.getAffectedElement(), LockMode.EXCLUSIVE)
+          new ElementLock<>(d.getAffectedElement(),  LockMode.EXCLUSIVE)
       );
     }
-    if (change instanceof ReplaceSingleValuedEAttribute<E, ?> s) {
+    if (change instanceof ReplaceSingleValuedEAttribute<EObject, ?> s) {
       return List.of(
-          new ElementLock<>(s.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
+          new ElementLock<>(s.getAffectedElement(),
+              LockMode.INTENTION_EXCLUSIVE),
           new FeatureLock<>(s.getAffectedElement(), s.getAffectedFeature())
       );
     }
-    if (change instanceof InsertEReference<E> a) {
+    if (change instanceof InsertEReference<EObject> a) {
       return List.of(
-          new ElementLock<>(a.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new ElementLock<>(a.getNewValue(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
+          new ElementLock<>(a.getAffectedElement(), LockMode.INTENTION_EXCLUSIVE),
+          new ElementLock<>(a.getNewValue(), LockMode.INTENTION_EXCLUSIVE),
           new FeatureLock<>(a.getAffectedElement(), a.getAffectedFeature())
       );
     }
-    if (change instanceof RemoveEReference<E> r) {
+    if (change instanceof RemoveEReference<EObject> r) {
       return List.of(
-          new ElementLock<>(r.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new ElementLock<>(r.getOldValue(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
+          new ElementLock<>(r.getAffectedElement(), LockMode.INTENTION_EXCLUSIVE),
+          new ElementLock<>(r.getOldValue(), LockMode.INTENTION_EXCLUSIVE),
           new FeatureLock<>(r.getAffectedElement(), r.getAffectedFeature())
       );
     }
-    if (change instanceof InsertRootEObject<E> iR) {
+    if (change instanceof InsertRootEObject<EObject> iR) {
       return List.of(
           new ElementLock<>(iR.getNewValue(), LockMode.EXCLUSIVE)
       );
     }
-    if (change instanceof RemoveRootEObject<E> rR) {
+    if (change instanceof RemoveRootEObject<EObject> rR) {
       return List.of(
           new ElementLock<>(rR.getOldValue(), LockMode.EXCLUSIVE)
       );

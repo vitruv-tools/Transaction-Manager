@@ -35,7 +35,8 @@ public class TransactionLockingData<E> {
 
   /**
    * Adds {@code lock} to the {@link TransactionLockingData#heldLocks}.
-   * {@code lock} is always added in its current {@link LockMode}.
+   * If the transaction already holds the lock in another mode, the entry is replaced, so that
+   * {@link #getHeldLocks()} shows the current mode.
    *
    * @param lock - {@link Lock}
    */
