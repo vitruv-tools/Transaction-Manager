@@ -8,7 +8,6 @@ import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingDeque;
@@ -26,6 +25,7 @@ import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
 import tools.vitruv.transactions.management.locking.C2PLThread;
 import tools.vitruv.transactions.management.locking.LockManager;
+import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
 
 /**
  * An abstract scheduler that holds an {@link InternalVirtualModel}, and is able to create
@@ -86,7 +86,7 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
   /**
    * Lock manager used to determine if lock requests can be granted.
    */
-  protected final LockManager<E> lockManager = new LockManager<>();
+  protected final LockManager<E> lockManager = new LockManager<>(new YoungestDiesResolutionStrategy<>());
   /**
    * An additional lock to use for checking consistency upon commit.
    */

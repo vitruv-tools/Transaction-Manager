@@ -1,13 +1,10 @@
 package tools.vitruv.transactions.management.locking;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkNotNull;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +16,9 @@ import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.composite.description.VitruviusChange;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
+import tools.vitruv.transactions.management.locking.deadlocks.DeadlockResolutionStrategy;
+import tools.vitruv.transactions.management.locking.deadlocks.DeadlockVictimException;
+import tools.vitruv.transactions.management.locking.deadlocks.TransactionInfo;
 
 
 /**
@@ -29,13 +29,19 @@ import tools.vitruv.transactions.management.TransactionStatus;
  * <ul>
  *   <li>Conservative 2PL with backoff ({@link #acquireLocksForNextOperation(TransactionState,
  *   boolean)}): a blocked transaction releases its locks and is restarted once unblocked.</li>
+ *
  *   <li>Strict 2PL with deadlock detection ({@link #acquireLocks(TransactionState, Collection)}):
  *   a transaction acquires further locks while it runs (e.g. per propagation step, before each
  *   reaction), waits while a lock is held in an incompatible mode, and keeps all locks until
- *   {@link #endTransaction(TransactionState, boolean)}. Waiting transactions form a wait-for
- *   graph; a cycle is a deadlock, and the youngest transaction of the cycle is chosen as victim
- *   ({@link DeadlockVictimException}). A resubmitted transaction keeps its age.</li>
+ *   {@link #endTransaction(TransactionState, boolean)}.
+ *   Mutually blocking transactions form a wait-for graph; a cycle is a deadlock, and the
+ *   {@link DeadlockResolutionStrategy} chooses one transaction of the cycle as victim
+ *   ({@link DeadlockVictimException}).</li>
  * </ul>
+ *
+ * <p>The two protocols are mutually exclusive: use only one of them per lock manager. This is
+ * not enforced. Only the strict protocol reports wait-for edges to the strategy, so a victim on a
+ * cycle that involves edges of the conservative protocol would never be notified.
  *
  * @param <E> - The Element type.
  */
@@ -49,16 +55,28 @@ public class LockManager<E> {
    */
   private final ConcurrentMap<TransactionState<E>, TransactionLockingData<E>> transactionData = new ConcurrentHashMap<>();
   /**
-   * Age of each transaction (lower = older), by the order of first submission. Survives aborts,
-   * because a resubmitted transaction is equal to its aborted predecessor (same change), so a
-   * restarted deadlock victim eventually becomes the oldest one and is no longer chosen.
+   * Owns the wait-for graph and chooses deadlock victims under strict 2PL. Only called while
+   * holding the monitor of this lock manager.
    */
-  private final Map<TransactionState<E>, Long> admissionOrder = new HashMap<>();
-  private long nextAdmission = 0;
+  private final DeadlockResolutionStrategy<E> deadlockStrategy;
+  /**
+   * Read-only view on {@link #lockData} and {@link #transactionData} for {@link #deadlockStrategy}.
+   */
+  private final TransactionInfo<E> transactionInfo = new LockManagerTransactionInfo();
   /**
    * Transactions chosen as deadlock victims that have not noticed it yet.
    */
   private final Set<TransactionState<E>> deadlockVictims = new HashSet<>();
+
+  /**
+   * Creates a new {@link LockManager}.
+   *
+   * @param deadlockStrategy - {@link DeadlockResolutionStrategy} used under strict 2PL. It must not
+   *                         be shared with another lock manager.
+   */
+  public LockManager(DeadlockResolutionStrategy<E> deadlockStrategy) {
+    this.deadlockStrategy = checkNotNull(deadlockStrategy);
+  }
 
   /**
    * Submits a new {@link VitruviusChange} to run as transaction.
@@ -69,7 +87,7 @@ public class LockManager<E> {
     var newTransaction = new TransactionState<>(change);
     checkArgument(!transactionData.containsKey(newTransaction), "Attempting to submit a transaction twice!");
     transactionData.put(newTransaction, new TransactionLockingData<>());
-    admissionOrder.putIfAbsent(newTransaction, nextAdmission++);
+    deadlockStrategy.registerNewTransaction(newTransaction);
     return newTransaction;
   }
 
@@ -110,7 +128,7 @@ public class LockManager<E> {
     // Peek operation
     var operation = transactionState.peekNextOperationForExecutionChecking();
     // Compute locks
-    var locksToAcquire = LockComputer.computeLocksFor(operation);
+    var locksToAcquire = ModelLevelLockComputer.instance.computeLocksFor(operation);
 
     for (var lock : locksToAcquire) {
       var blockingTransactions = testLock(lock, transactionState);
@@ -135,9 +153,9 @@ public class LockManager<E> {
    * Acquires {@code lockToAcquire} for {@code transaction}.
    *
    * <p>The request succeeds if every other holder of the lock holds it in a mode compatible with
-   * the requested one (see {@link LockMode#isCompatibleWith(LockMode)}). If the transaction
-   * already holds the lock, it is converted to the least mode covering both (lock upgrade);
-   * the transaction itself never blocks its own request.
+   * the requested one (see {@link LockMode#isCompatibleWith(LockMode)}).
+   * If {@code transactionState} already holds the lock,
+   * it is converted to the highest mode covering both (lock upgrade).
    *
    * @param lockToAcquire - {@link Lock}
    * @param transactionState -  {@link TransactionState}
@@ -183,7 +201,7 @@ public class LockManager<E> {
    * {@link #endTransaction(TransactionState, boolean)}, also those acquired before a wait.
    *
    * <p>While waiting, the transaction's wait-for edges point to the blocking transactions. If a
-   * new edge closes a cycle, the youngest transaction of the cycle becomes the victim: if that
+   * new edge closes a cycle, the strategy chooses a victim from the cycle: if that
    * is {@code transactionState}, this call throws {@link DeadlockVictimException}; otherwise the
    * victim's own waiting call throws it. A victim must undo its changes and end with
    * {@code committed = false}, which releases its locks and wakes the waiting transactions.
@@ -212,13 +230,14 @@ public class LockManager<E> {
           iterator.remove();
         }
       }
-      data.waitOnlyFor(blockers);
+      setWaitsFor(transactionState, data, blockers);
       if (blockers.isEmpty()) {
         return;
       }
-      var cycle = findWaitForCycle(transactionState);
+      var cycle = deadlockStrategy.findWaitForCycle(transactionState);
       if (cycle.isPresent()) {
-        var victim = youngest(cycle.get());
+        var victim = deadlockStrategy.findDeadlockVictim(cycle.get(), transactionInfo);
+        deadlockStrategy.handleVictim(victim);
         deadlockVictims.add(victim);
         throwIfVictim(transactionState, data);
         notifyAll();
@@ -257,55 +276,27 @@ public class LockManager<E> {
   private void throwIfVictim(TransactionState<E> transactionState,
                              TransactionLockingData<E> data) throws DeadlockVictimException {
     if (deadlockVictims.remove(transactionState)) {
-      var cycle = findWaitForCycle(transactionState).orElse(List.of(transactionState));
-      data.waitOnlyFor(List.of());
+      var cycle = deadlockStrategy.findWaitForCycle(transactionState)
+          .orElse(List.of(transactionState));
+      setWaitsFor(transactionState, data, Set.of());
       throw new DeadlockVictimException(cycle);
     }
   }
 
-  private TransactionState<E> youngest(List<TransactionState<E>> transactions) {
-    return transactions.stream()
-        .max(Comparator.comparingLong(t -> admissionOrder.getOrDefault(t, Long.MAX_VALUE)))
-        .orElseThrow();
-  }
-
   /**
-   * Searches the wait-for graph for a cycle through {@code transactionState}.
+   * Replaces the wait-for edges of {@code transactionState} in its {@code data} and in the
+   * {@link #deadlockStrategy}. The data keeps the edges for unblocking, the strategy for
+   * deadlock detection; all changes of the strict 2PL edges go through this method, so that both
+   * stay equal.
    *
    * @param transactionState - {@link TransactionState}
-   * @return the transactions on the cycle, starting with {@code transactionState}, or empty
+   * @param data - {@link TransactionLockingData} of {@code transactionState}
+   * @param blockers - {@link Set}, may be empty to remove all edges
    */
-  public synchronized Optional<List<TransactionState<E>>> findWaitForCycle(
-      TransactionState<E> transactionState) {
-    // depth-first search for a path from the successors of transactionState back to it
-    Map<TransactionState<E>, TransactionState<E>> predecessor = new HashMap<>();
-    Deque<TransactionState<E>> stack = new ArrayDeque<>();
-    stack.push(transactionState);
-    Set<TransactionState<E>> visited = new HashSet<>();
-    while (!stack.isEmpty()) {
-      var current = stack.pop();
-      if (!visited.add(current)) {
-        continue;
-      }
-      var currentData = transactionData.get(current);
-      if (currentData == null) {
-        continue;
-      }
-      for (var next : currentData.waitsForSnapshot()) {
-        if (next.equals(transactionState)) {
-          var cycle = new ArrayList<TransactionState<E>>();
-          for (var t = current; t != null; t = predecessor.get(t)) {
-            cycle.add(0, t);
-          }
-          return Optional.of(cycle);
-        }
-        if (!visited.contains(next)) {
-          predecessor.putIfAbsent(next, current);
-          stack.push(next);
-        }
-      }
-    }
-    return Optional.empty();
+  private void setWaitsFor(TransactionState<E> transactionState, TransactionLockingData<E> data,
+                           Set<TransactionState<E>> blockers) {
+    data.blockOn(blockers);
+    deadlockStrategy.onWait(transactionState, blockers);
   }
 
   /**
@@ -326,7 +317,9 @@ public class LockManager<E> {
     releaseAllLocks(transactionState, true);
     deadlockVictims.remove(transactionState);
     if (committed) {
-      admissionOrder.remove(transactionState);
+      deadlockStrategy.handleCommit(transactionState);
+    } else {
+      deadlockStrategy.handleAbort(transactionState, true);
     }
     var unblocked = unblockTransactionsBlockedBy(transactionState);
     notifyAll();
@@ -393,7 +386,7 @@ public class LockManager<E> {
     checkArgument(!transactionState.wantsToAcquireLocks(),
         "Only transactions that have no more operations can be committed!");
     checkForReleaseOfAllLocks(transactionState);
-    admissionOrder.remove(transactionState);
+    deadlockStrategy.handleCommit(transactionState);
     var unblocked = unblockTransactionsBlockedBy(transactionState);
     notifyAll();
     return unblocked;
@@ -436,6 +429,7 @@ public class LockManager<E> {
         "Transaction still has operations to invert!");
     checkForReleaseOfAllLocks(transactionState);
     deadlockVictims.remove(transactionState);
+    deadlockStrategy.handleAbort(transactionState, true);
     var unblocked = unblockTransactionsBlockedBy(transactionState);
     notifyAll();
     return unblocked;
@@ -450,7 +444,36 @@ public class LockManager<E> {
    */
   public List<Lock<E>> computeNextLocksFor(TransactionState<E> transactionState) {
     var nextOperation = transactionState.peekNextOperationForExecutionChecking();
-    return LockComputer.computeLocksFor(nextOperation);
+    return ModelLevelLockComputer.instance.computeLocksFor(nextOperation);
   }
 
+  /**
+   * The {@link TransactionInfo} of this lock manager: a read-only view on {@link #lockData} and
+   * {@link #transactionData}. Each method takes the monitor of the lock manager, so the two
+   * indexes are read consistently.
+   */
+  private final class LockManagerTransactionInfo implements TransactionInfo<E> {
+    @Override
+    public boolean isActive(TransactionState<E> transaction) {
+      synchronized (LockManager.this) {
+        return transactionData.containsKey(transaction);
+      }
+    }
+
+    @Override
+    public Set<Lock<E>> heldLocks(TransactionState<E> transaction) {
+      synchronized (LockManager.this) {
+        var data = transactionData.get(transaction);
+        return data == null ? Set.of() : Set.copyOf(data.getHeldLocks());
+      }
+    }
+
+    @Override
+    public Map<TransactionState<E>, LockMode> holders(Lock<E> lock) {
+      synchronized (LockManager.this) {
+        var data = lockData.get(lock);
+        return data == null ? Map.of() : Map.copyOf(data.holders());
+      }
+    }
+  }
 }

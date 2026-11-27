@@ -2,69 +2,32 @@ package tools.vitruv.transactions.management.locking;
 
 import java.util.List;
 import tools.vitruv.change.atomic.EChange;
-import tools.vitruv.change.atomic.eobject.CreateEObject;
-import tools.vitruv.change.atomic.eobject.DeleteEObject;
-import tools.vitruv.change.atomic.feature.attribute.ReplaceSingleValuedEAttribute;
-import tools.vitruv.change.atomic.feature.reference.InsertEReference;
-import tools.vitruv.change.atomic.feature.reference.RemoveEReference;
-import tools.vitruv.change.atomic.root.InsertRootEObject;
-import tools.vitruv.change.atomic.root.RemoveRootEObject;
 
 /**
- * Utility class that computes lists of {@link Lock}s that an operation/{@link EChange}
- * must acquire to be admitted.
+ * The {@link LockComputer} interface computes the required {@link Lock}s
+ * that are required for each operation, i.e. {@link EChange}.
+ * A {@link LockManager} uses a {@link LockComputer} to determine if a transaction
+ * is in conflict with another transaction.
+ *
+ * <p>Lock computers come in two variants: {@link ModelLevelLockComputer}, which computes
+ * fine-granular, element-wise locks, and {@link TypeLevelLockComputer}, which also computes
+ * coarse-granular, type/metamodel-wise locks.
  */
-
-public final class LockComputer {
-  private LockComputer() {}
-
+@FunctionalInterface
+public interface LockComputer {
   /**
-   * Computes the required {@link Lock}s that an {@link EChange} requires.
+   * Computes the required locks for {@code change}.
    *
-   * @param change - {@link EChange}
-   * @return {@link List}
+   * @param change {@link EChange}
+   * @return {@link List} of {@link Lock}s
+   * @param <E> Element type of {@code change}
    */
-  public static <E> List<Lock<E>> computeLocksFor(EChange<E> change) {
-    if (change instanceof CreateEObject<E> c) {
-      return List.of(
-          new ElementLock<>(c.getAffectedElement(), LockMode.EXCLUSIVE)
-      );
-    }
-    if (change instanceof DeleteEObject<E> d) {
-      return List.of(
-          new ElementLock<>(d.getAffectedElement(), LockMode.EXCLUSIVE)
-      );
-    }
-    if (change instanceof ReplaceSingleValuedEAttribute<E, ?> s) {
-      return List.of(
-          new ElementLock<>(s.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new FeatureLock<>(s.getAffectedElement(), s.getAffectedFeature())
-      );
-    }
-    if (change instanceof InsertEReference<E> a) {
-      return List.of(
-          new ElementLock<>(a.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new ElementLock<>(a.getNewValue(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new FeatureLock<>(a.getAffectedElement(), a.getAffectedFeature())
-      );
-    }
-    if (change instanceof RemoveEReference<E> r) {
-      return List.of(
-          new ElementLock<>(r.getAffectedElement(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new ElementLock<>(r.getOldValue(), LockMode.SHARED_INTENSIONAL_EXCLUSIVE),
-          new FeatureLock<>(r.getAffectedElement(), r.getAffectedFeature())
-      );
-    }
-    if (change instanceof InsertRootEObject<E> iR) {
-      return List.of(
-          new ElementLock<>(iR.getNewValue(), LockMode.EXCLUSIVE)
-      );
-    }
-    if (change instanceof RemoveRootEObject<E> rR) {
-      return List.of(
-          new ElementLock<>(rR.getOldValue(), LockMode.EXCLUSIVE)
-      );
-    }
-    return List.of();
-  }
+  <E> List<Lock<E>> computeLocksFor(EChange<E> change);
+  /**
+   * A request for a {@link KeyLock}.
+   *
+   * @param key the canonical key
+   * @param mode the mode to lock it in
+   */
+  record KeyRequest(String key, LockMode mode) { }
 }

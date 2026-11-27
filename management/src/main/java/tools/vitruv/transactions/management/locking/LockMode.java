@@ -3,10 +3,13 @@ package tools.vitruv.transactions.management.locking;
 /**
  * Lock mode, how a {@link Lock} should be treated.
  *
- * <p>The modes follow multi-granularity locking: intention modes announce shared or exclusive
+ * <p>{@link #SHARED} allows multiple transactions for reading,
+ * {@link #EXCLUSIVE} allows one writing transaction.
+ * The modes follow multi-granularity locking: intention modes announce shared or exclusive
  * locks on finer-grained nodes below the locked one (e.g. a feature of the locked element, or an
- * element of a locked type), {@link #SHARED} allows concurrent readers, {@link #EXCLUSIVE} a
- * single writer. Compatibility (see {@link #isCompatibleWith(LockMode)}):
+ * element of a locked type),
+ *
+ * <p>Compatibility matrix (see {@link #isCompatibleWith(LockMode)}):
  *
  * <pre>
  *                                IS   IX   S    SIX  X
@@ -24,17 +27,19 @@ package tools.vitruv.transactions.management.locking;
  */
 public enum LockMode {
   /**
+   * INTENTION_SHARED (IS):
    * Announces shared locks on finer-grained nodes below the locked one.
    */
   INTENTION_SHARED(),
   /**
-   * SHARED_INTENSIONAL_EXCLUSIVE:
-   * The locked element can be locked by multiple transactions,
+   * SHARED_INTENSIONAL_EXCLUSIVE (SIX):
+   * The locked element itself is shared by multiple transactions,
    * but for at least one of its children, there is an EXCLUSIVE lock.
    */
   SHARED_INTENSIONAL_EXCLUSIVE(),
   /**
-   * Shared: may be held by several readers at once.
+   * SHARED (S):
+   * Can be locked by multiple transactions.
    */
   SHARED(),
   /**
@@ -43,7 +48,7 @@ public enum LockMode {
    */
   SHARED_WITH_INTENTION_EXCLUSIVE(),
   /**
-   * Exclusive:
+   * Exclusive (X):
    * This lock can only be held by one transaction.
    */
   EXCLUSIVE();
@@ -74,7 +79,7 @@ public enum LockMode {
    *
    * @return {@link LockMode}
    */
-  public LockMode intention() {
+  public LockMode toIntentionalMode() {
     return this == SHARED || this == INTENTION_SHARED
         ? INTENTION_SHARED : SHARED_INTENSIONAL_EXCLUSIVE;
   }

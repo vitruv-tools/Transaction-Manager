@@ -26,14 +26,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.composite.description.impl.TransactionalChangeImpl;
-import tools.vitruv.transactions.management.locking.DeadlockVictimException;
-import tools.vitruv.transactions.management.locking.HierarchicalLockComputer;
+import tools.vitruv.transactions.management.locking.TypeLevelLockComputer;
+import tools.vitruv.transactions.management.locking.deadlocks.DeadlockVictimException;
 import tools.vitruv.transactions.management.locking.KeyLock;
 import tools.vitruv.transactions.management.locking.Lock;
-import tools.vitruv.transactions.management.locking.LockKeyProvider;
-import tools.vitruv.transactions.management.locking.LockKeyProvider.KeyRequest;
+import tools.vitruv.transactions.management.locking.LockComputer;
+import tools.vitruv.transactions.management.locking.LockComputer.KeyRequest;
 import tools.vitruv.transactions.management.locking.LockManager;
 import tools.vitruv.transactions.management.locking.LockMode;
+import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
 
 /**
  * Tests for the lock modes, strict 2PL with deadlock detection, and hierarchical (type-level)
@@ -42,16 +43,16 @@ import tools.vitruv.transactions.management.locking.LockMode;
 class StrictTwoPhaseLockingTest {
   private static final long TIMEOUT_SECONDS = 10;
   private static final String ROOT_INTEGER_KEY =
-      HierarchicalLockComputer.featureKey(CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE);
+      TypeLevelLockComputer.featureKey(CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE);
   private static final String ROOT_CLASS_KEY =
-      HierarchicalLockComputer.classKey(AllElementTypesPackage.eINSTANCE.getRoot());
+      TypeLevelLockComputer.classKey(AllElementTypesPackage.eINSTANCE.getRoot());
 
   private LockManager<EObject> lockManager;
   private ExecutorService executor;
 
   @BeforeEach
   void setup() {
-    lockManager = new LockManager<>();
+    lockManager = new LockManager<>(new YoungestDiesResolutionStrategy<>());
     executor = Executors.newCachedThreadPool();
   }
 
@@ -125,11 +126,11 @@ class StrictTwoPhaseLockingTest {
     assertEquals(six, LockMode.highestLockMode(ix, SHARED));
     assertEquals(six, LockMode.highestLockMode(SHARED, six));
     assertEquals(EXCLUSIVE, LockMode.highestLockMode(six, EXCLUSIVE));
-    assertEquals(ix, six.intention());
+    assertEquals(ix, six.toIntentionalMode());
     assertEquals(SHARED, LockMode.highestLockMode(INTENTION_SHARED, SHARED));
     assertEquals(ix, LockMode.highestLockMode(ix, INTENTION_SHARED));
-    assertEquals(INTENTION_SHARED, SHARED.intention());
-    assertEquals(ix, EXCLUSIVE.intention());
+    assertEquals(INTENTION_SHARED, SHARED.toIntentionalMode());
+    assertEquals(ix, EXCLUSIVE.toIntentionalMode());
   }
 
   @Test
@@ -261,14 +262,14 @@ class StrictTwoPhaseLockingTest {
     assertCompletes(restartedRequest);
   }
 
-  // ------------------------------------------------------------------ hierarchical locks
+  // Hierarchical locks
 
-  private static LockKeyProvider<EObject> provider(KeyRequest... requests) {
-    return change -> List.of(requests);
+  private static <E> List<KeyLock<E>> provider(KeyRequest... requests) {
+
   }
 
-  private static LockKeyProvider<EObject> noKeys() {
-    return change -> List.of();
+  private static <E> List<KeyLock<E>> noKeys() {
+    return List.of();
   }
 
   private static Map<String, LockMode> keyLocks(List<Lock<EObject>> locks) {
@@ -281,14 +282,14 @@ class StrictTwoPhaseLockingTest {
     EChange<EObject> change =
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT);
-    var locks = new HierarchicalLockComputer(noKeys()).computeLocksFor(change);
+    var locks = new TypeLevelLockComputer(noKeys()).computeLocksFor(change);
     var keys = keyLocks(locks);
     assertEquals(SHARED_INTENSIONAL_EXCLUSIVE, keys.get(ROOT_INTEGER_KEY));
     assertEquals(SHARED_INTENSIONAL_EXCLUSIVE, keys.get(ROOT_CLASS_KEY));
     assertEquals(SHARED_INTENSIONAL_EXCLUSIVE,
-        keys.get(HierarchicalLockComputer.metamodelKey(AllElementTypesPackage.eINSTANCE.getRoot())));
+        keys.get(TypeLevelLockComputer.metamodelKey(AllElementTypesPackage.eINSTANCE.getRoot())));
     // the provider's read of all roots and the instance write merge into SIX
-    var merged = keyLocks(new HierarchicalLockComputer(provider(new KeyRequest(ROOT_CLASS_KEY,
+    var merged = keyLocks(new TypeLevelLockComputer(provider(new KeyRequest(ROOT_CLASS_KEY,
         SHARED))).computeLocksFor(change));
     assertEquals(LockMode.SHARED_WITH_INTENTION_EXCLUSIVE, merged.get(ROOT_CLASS_KEY));
   }
@@ -296,10 +297,10 @@ class StrictTwoPhaseLockingTest {
   @Test
   void testTypeLevelWriteConflictsWithInstanceWrite() throws Exception {
     // t1's reactions write the integer attribute of any root
-    var writer = new HierarchicalLockComputer(
+    var writer = new TypeLevelLockComputer(
         provider(new KeyRequest(ROOT_INTEGER_KEY, EXCLUSIVE),
             new KeyRequest("mm:" + AllElementTypesPackage.eNS_URI, SHARED_INTENSIONAL_EXCLUSIVE)));
-    var plain = new HierarchicalLockComputer(noKeys());
+    var plain = new TypeLevelLockComputer(noKeys());
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
@@ -325,7 +326,7 @@ class StrictTwoPhaseLockingTest {
 
   @Test
   void testTypeLevelReadOfAllInstancesConflictsWithInstanceWrite() throws Exception {
-    var plain = new HierarchicalLockComputer(noKeys());
+    var plain = new TypeLevelLockComputer(noKeys());
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();

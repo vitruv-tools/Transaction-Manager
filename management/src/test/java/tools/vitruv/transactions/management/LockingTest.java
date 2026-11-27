@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static tools.vitruv.transactions.management.TransactionStatus.BLOCKED;
 import static tools.vitruv.transactions.management.TransactionStatus.COMMITED;
 import static tools.vitruv.transactions.management.TransactionStatus.STARTED;
 
@@ -27,7 +26,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.IntStream;
 import lombok.Getter;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.ecore.EAttribute;
@@ -36,7 +34,6 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import tools.vitruv.change.atomic.AtomicFactory;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.atomic.TypeInferringAtomicEChangeFactory;
 import tools.vitruv.change.atomic.command.internal.ApplyEChangeSwitch;
@@ -46,9 +43,10 @@ import tools.vitruv.change.testutils.metamodels.AllElementTypesCreators;
 import tools.vitruv.transactions.management.locking.ElementLock;
 import tools.vitruv.transactions.management.locking.FeatureLock;
 import tools.vitruv.transactions.management.locking.Lock;
-import tools.vitruv.transactions.management.locking.LockComputer;
+import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
 import tools.vitruv.transactions.management.locking.LockManager;
 import tools.vitruv.transactions.management.locking.LockMode;
+import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
 import tools.vitruv.transactions.management.locking.TransactionLockingData;
 
 /**
@@ -61,7 +59,7 @@ public class LockingTest {
 
   @BeforeEach
   void setup() {
-    lockManager = new LockManager<>();
+    lockManager = new LockManager<>(new YoungestDiesResolutionStrategy<>());
   }
 
   /**
@@ -72,7 +70,7 @@ public class LockingTest {
   void testCorrectComputationOfLocks() {
     // CreateEChange
     var createRootChange = CommonCreatorClasses.getCreateRootEObjectChange();
-    var locksForCreateRootChange = LockComputer.computeLocksFor(createRootChange);
+    var locksForCreateRootChange = ModelLevelLockComputer.instance.computeLocksFor(createRootChange);
     assertEquals(1, locksForCreateRootChange.size());
     var createLock = (ElementLock<EObject>) locksForCreateRootChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, createLock.getRoot());
@@ -81,7 +79,7 @@ public class LockingTest {
     // DeleteEChange
     var deleteRootChange = CommonCreatorClasses
             .getDeleteRootEObjectChange(CommonCreatorClasses.ROOT);
-    var locksForDeleteRootChange = LockComputer.computeLocksFor(deleteRootChange);
+    var locksForDeleteRootChange = ModelLevelLockComputer.instance.computeLocksFor(deleteRootChange);
 
     assertEquals(1, locksForDeleteRootChange.size());
     var deleteLock = (ElementLock<EObject>) locksForDeleteRootChange.get(0);
@@ -91,7 +89,7 @@ public class LockingTest {
     // ReplaceEAttributeEChange
     var setRootEAttributeChange = CommonCreatorClasses
             .getRootIntegerReplaceSingleValuedEAttributeChange(CommonCreatorClasses.ROOT);
-    var locksForReplaceAttributeChange = LockComputer.computeLocksFor(setRootEAttributeChange);
+    var locksForReplaceAttributeChange = ModelLevelLockComputer.instance.computeLocksFor(setRootEAttributeChange);
     assertEquals(2, locksForReplaceAttributeChange.size());
     var lockOnRoot = (ElementLock<EObject>) locksForReplaceAttributeChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRoot.getRoot());
@@ -104,7 +102,7 @@ public class LockingTest {
     // InsertReferenceEChange
     var insertRootEReferenceChange = CommonCreatorClasses.getIdentifiedInsertReferenceChange();
 
-    var locksForInsertReferenceChange = LockComputer.computeLocksFor(insertRootEReferenceChange);
+    var locksForInsertReferenceChange = ModelLevelLockComputer.instance.computeLocksFor(insertRootEReferenceChange);
     assertEquals(3, locksForInsertReferenceChange.size());
     var lockOnRootInsert = (ElementLock<EObject>) locksForInsertReferenceChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootInsert.getRoot());
@@ -121,7 +119,7 @@ public class LockingTest {
     // RemoveReferenceEChange
     var removeRootEReferenceChange = CommonCreatorClasses.getIdentifiedRemoveEReferenceChange();
 
-    var locksForRemoveReferenceChange = LockComputer.computeLocksFor(removeRootEReferenceChange);
+    var locksForRemoveReferenceChange = ModelLevelLockComputer.instance.computeLocksFor(removeRootEReferenceChange);
     assertEquals(3, locksForRemoveReferenceChange.size());
     var lockOnRootRemove = (ElementLock<EObject>) locksForRemoveReferenceChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootRemove.getRoot());
@@ -317,7 +315,7 @@ public class LockingTest {
             CommonCreatorClasses.getDeleteRootEObjectChange(CommonCreatorClasses.ROOT)
     );
     var vitruviusChange = new TransactionalChangeImpl<>(changes);
-    var lockManager = new LockManager<EObject>();
+    var lockManager = new LockManager<EObject>(new YoungestDiesResolutionStrategy<>());
 
     // Submit transaction
     var transaction = lockManager.submitTransaction(vitruviusChange);
@@ -525,7 +523,7 @@ public class LockingTest {
     // Assert Transaction 2 holds its requested locks
     assertEquals(
             lockManager.getLocksHeldBy(transaction2),
-            new HashSet<>(LockComputer.computeLocksFor(change2))
+            new HashSet<>(ModelLevelLockComputer.instance.computeLocksFor(change2))
     );
   }
 

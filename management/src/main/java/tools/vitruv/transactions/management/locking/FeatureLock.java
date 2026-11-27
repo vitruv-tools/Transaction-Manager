@@ -9,7 +9,7 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * A {@link Lock} that is not held on an {@link EObject}, but an attribute or reference,
  * in other words, an {@link EStructuralFeature}.
  * Feature locks for writes are exclusive ({@link #FeatureLock(Object, EStructuralFeature)});
- * reads may use shared locks ({@link #FeatureLock(Object, EStructuralFeature, LockMode)}).
+ * for reads, they are shared ({@link #FeatureLock(Object, EStructuralFeature, LockMode)}).
  */
 @EqualsAndHashCode(callSuper = true)
 public class FeatureLock<Element> extends Lock<Element> {

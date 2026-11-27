@@ -1,5 +1,6 @@
 package tools.vitruv.transactions.management.locking;
 
+import java.security.Key;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,8 +12,9 @@ import tools.vitruv.change.atomic.EChange;
 
 /**
  * Computes the locks for one propagation step: the instance locks of the change itself (as
- * {@link LockComputer} does), the intention locks they imply on the type-level keys, and the key
- * locks a {@link LockKeyProvider} derives from what propagating the change may access.
+ * {@link ModelLevelLockComputer} does),
+ * the intention locks they imply on the type-level keys, and the key
+ * locks a {@link LockComputer} derives from what propagating the change may access.
  *
  * <p>Multi-granularity: an instance lock on a feature of an element takes the intention mode on
  * {@code f:<feature>}, on {@code c:<class of the element>} and on the metamodels of both; an
@@ -23,17 +25,12 @@ import tools.vitruv.change.atomic.EChange;
  *
  * <p>Requests for the same lock are merged into the least mode covering all of them.
  */
-public final class HierarchicalLockComputer {
-  private final LockKeyProvider<EObject> keyProvider;
+public final class TypeLevelLockComputer {
 
   /**
-   * Creates a new {@link HierarchicalLockComputer}.
-   *
-   * @param keyProvider - {@link LockKeyProvider}
+   * Creates a new {@link TypeLevelLockComputer}.
    */
-  public HierarchicalLockComputer(LockKeyProvider<EObject> keyProvider) {
-    this.keyProvider = keyProvider;
-  }
+  public TypeLevelLockComputer() {}
 
   /**
    * Computes the locks that propagating {@code change} requires.
@@ -42,23 +39,27 @@ public final class HierarchicalLockComputer {
    * @return {@link List}
    */
   public List<Lock<EObject>> computeLocksFor(EChange<EObject> change) {
-    return withTypeIntentions(LockComputer.computeLocksFor(change), keyProvider.keyLocksFor(change));
+    return withTypeIntentions(ModelLevelLockComputer.instance.computeLocksFor(change),
+        keyLocksFor(change));
   }
 
   /**
-   * The given instance locks, the intention locks they imply on the type-level keys, and the given
-   * key locks, merged per lock into the least mode covering all requests.
+   * Combines the given instance locks
+   * with the intention locks they imply on the type-level keys, and the given
+   * key locks.
+   * These are merged per lock into the least mode covering all requests.
    *
-   * @param instanceLocks - locks on elements and their features
-   * @param keyRequests - type-level key locks
+   * @param instanceLocks locks on elements and their features
+   * @param keyRequests additional type-level key locks
    * @return {@link List}
    */
-  public static List<Lock<EObject>> withTypeIntentions(List<? extends Lock<EObject>> instanceLocks,
-      List<LockKeyProvider.KeyRequest> keyRequests) {
+  public static List<Lock<EObject>> withTypeIntentions(
+      List<? extends Lock<EObject>> instanceLocks,
+      List<LockComputer.KeyRequest> keyRequests) {
     Map<Lock<EObject>, LockMode> merged = new LinkedHashMap<>();
     for (Lock<EObject> instanceLock : instanceLocks) {
       add(merged, instanceLock);
-      LockMode intention = instanceLock.getMode().intention();
+      LockMode intention = instanceLock.getMode().toIntentionalMode();
       EObject element = instanceLock.getRoot();
       if (element != null) {
         addKey(merged, classKey(element.eClass()), intention);
@@ -70,7 +71,7 @@ public final class HierarchicalLockComputer {
         addKey(merged, metamodelKey(feature.getEContainingClass()), intention);
       }
     }
-    for (LockKeyProvider.KeyRequest request : keyRequests) {
+    for (LockComputer.KeyRequest request : keyRequests) {
       addKey(merged, request.key(), request.mode());
     }
     List<Lock<EObject>> result = new ArrayList<>(merged.size());
@@ -87,6 +88,17 @@ public final class HierarchicalLockComputer {
   }
 
   /**
+   * The key locks that propagating {@code change} requires (beyond the locks of the change
+   * itself).
+   *
+   * @param change - {@link EChange}
+   * @return {@link List}
+   */
+  public <E> List<LockComputer.KeyRequest> keyLocksFor(EChange<E> change) {
+    return List.of();
+  }
+
+  /**
    * Key of a feature on all instances.
    *
    * @param feature - {@link EStructuralFeature}
@@ -97,9 +109,9 @@ public final class HierarchicalLockComputer {
   }
 
   /**
-   * Key of the instances of a class.
+   * Key of the instances of a {@code eClass}.
    *
-   * @param eClass - {@link EClass}
+   * @param eClass {@link EClass}
    * @return {@link String}
    */
   public static String classKey(EClass eClass) {

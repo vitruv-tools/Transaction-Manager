@@ -35,8 +35,7 @@ public class TransactionLockingData<E> {
 
   /**
    * Adds {@code lock} to the {@link TransactionLockingData#heldLocks}.
-   * If the transaction already holds the lock in another mode, the entry is replaced, so that
-   * {@link #getHeldLocks()} shows the current mode.
+   * {@code lock} is always added in its current {@link LockMode}.
    *
    * @param lock - {@link Lock}
    */
@@ -68,7 +67,7 @@ public class TransactionLockingData<E> {
   }
 
   /**
-   * Says that this transaction waits on {@code otherTransactions}.
+   * Says that this transaction also waits on {@code otherTransaction}.
    *
    * @param otherTransaction - {@link Set}
    */
@@ -77,18 +76,20 @@ public class TransactionLockingData<E> {
   }
 
   /**
-   * Replaces the transactions this transaction waits for (strict 2PL: a transaction waits for
-   * exactly one lock request at a time, so earlier wait-for edges are obsolete).
+   * Says that this transaction waits on the set of {@code otherTransactions}
+   *
+   * Under strict 2PL, a transaction waits for
+   * exactly one lock request at a time, so earlier wait-for edges are obsolete.
    *
    * @param otherTransactions - {@link Collection}
    */
-  synchronized void waitOnlyFor(Collection<TransactionState<E>> otherTransactions) {
+  public synchronized boolean blockOn(Collection<TransactionState<E>> otherTransactions) {
     waitsFor.clear();
-    waitsFor.addAll(otherTransactions);
+    return waitsFor.addAll(otherTransactions);
   }
 
   /**
-   * A copy of the transactions this transaction currently waits for.
+   * Returns a copy of the transactions this transaction currently waits for.
    *
    * @return {@link Set}
    */

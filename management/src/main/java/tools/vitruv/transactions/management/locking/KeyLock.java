@@ -9,7 +9,7 @@ import lombok.Getter;
  * set. Keys are opaque strings to the lock manager; two key locks refer to the same resource iff
  * their keys are equal. Hierarchies between keys (e.g. a metamodel above its classes) are
  * expressed by the lock computer acquiring intention locks on the coarser keys
- * (see {@link HierarchicalLockComputer}).
+ * (see {@link TypeLevelLockComputer}).
  */
 @EqualsAndHashCode(callSuper = true)
 public class KeyLock<E> extends Lock<E> {
