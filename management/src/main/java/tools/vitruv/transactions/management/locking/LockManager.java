@@ -1,6 +1,7 @@
 package tools.vitruv.transactions.management.locking;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkNotNull;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import tools.vitruv.change.composite.description.VitruviusChange;
 import tools.vitruv.transactions.management.TransactionState;
-import tools.vitruv.transactions.management.TransactionStatus;
 
 /**
  * A {@link LockManager} manages multiple locks for multiple transactions.
@@ -102,8 +102,7 @@ public abstract class LockManager<E> {
    *      mode and prevent its acquisition.
    */
   public synchronized Optional<Set<TransactionState<E>>> testLock(Lock<E> lockToAcquire,
-                                                     TransactionState<E> transactionState)
-      throws InterruptedException {
+                                                     TransactionState<E> transactionState) {
     var transactionStateData = transactionData.get(transactionState);
     checkArgument(transactionStateData != null, "Transaction is not currently active!");
     var data = lockData.get(lockToAcquire);
@@ -141,10 +140,9 @@ public abstract class LockManager<E> {
    * @param shrinking - {@link Boolean}
    */
   public synchronized void releaseLock(Lock<E> lock, TransactionState<E> lockHolder,
-                                       boolean shrinking)
-      throws InterruptedException {
+                                       boolean shrinking) {
     // Transaction must be registered
-    var data = transactionData.get(lockHolder);
+    TransactionLockingData<E> data = transactionData.get(lockHolder);
     checkArgument(data != null, "Transaction is not currently active!");
     var locks = data.getHeldLocks();
     checkArgument(locks.contains(lock), "Transaction does not hold the lock!");
@@ -171,7 +169,7 @@ public abstract class LockManager<E> {
    *     This is required to restart a blocked or aborted transaction.
    */
   public synchronized void releaseAllLocks(TransactionState<E> transactionState,
-                                           boolean shrinking) throws InterruptedException {
+                                           boolean shrinking) {
     for (var lock : getLocksHeldBy(transactionState)) {
       releaseLock(lock, transactionState, shrinking);
     }
@@ -183,53 +181,26 @@ public abstract class LockManager<E> {
    * @param transactionState - {@link TransactionState}
    * @return {@link TransactionLockingData}
    */
-  protected TransactionLockingData<E> lockingData(TransactionState<E> transactionState) {
-    var data = transactionData.get(transactionState);
-    checkArgument(data != null, "Transaction is not currently active!");
-    return data;
+  protected TransactionLockingData<E> getLockingData(TransactionState<E> transactionState) {
+    return checkNotNull(transactionData.get(transactionState),
+        "Transaction is not currently active!");
   }
 
   /**
-   * Commits {@code transaction}, assuming that all its operations have been executed,
-   * and all its locks have been released.
-   *
-   * <p>Upon that point, we update the {@code waitsForGraph} relation, and return all
-   * transactions that are now unblocked.
+   * Commits {@code transactionState}, which has executed all its operations.
    *
    * @param transactionState - {@link TransactionState}
-   * @return {@link Collection}
+   * @return the transactions that are now unblocked
    */
-  public synchronized Collection<TransactionState<E>> commit(TransactionState<E> transactionState) {
-    checkArgument(transactionState.getStatus() == TransactionStatus.RUNNING,
-        "Only running transactions can be committed!");
-    checkArgument(!transactionState.wantsToAcquireLocks(),
-        "Only transactions that have no more operations can be committed!");
-    checkForReleaseOfAllLocks(transactionState);
-    var unblocked = unblockTransactionsBlockedBy(transactionState);
-    notifyAll();
-    return unblocked;
-  }
+  public abstract Collection<TransactionState<E>> commit(TransactionState<E> transactionState);
 
   /**
-   * Aborts an aborting {@code transaction}, assuming that all its executed operations
-   * have been inverted and all its locks have been released.
-   *
-   * <p>Upon that point, we update the {@code waitsForGraph} relation, and return all
-   * transactions that are now unblocked.
+   * Aborts {@code transactionState}, whose executed operations have been inverted.
    *
    * @param transactionState - {@link TransactionState}
-   * @return {@link Collection}
+   * @return the transactions that are now unblocked
    */
-  public synchronized Collection<TransactionState<E>> abort(TransactionState<E> transactionState) {
-    checkArgument(transactionState.getStatus() == TransactionStatus.ABORTING,
-        "Only aborting transactions may be aborted!");
-    checkArgument(!transactionState.hasOperationsToInvert(),
-        "Transaction still has operations to invert!");
-    checkForReleaseOfAllLocks(transactionState);
-    var unblocked = unblockTransactionsBlockedBy(transactionState);
-    notifyAll();
-    return unblocked;
-  }
+  public abstract Collection<TransactionState<E>> abort(TransactionState<E> transactionState);
 
   /**
    * Removes {@code transactionState} and returns the transactions that waited only for it.
@@ -243,7 +214,7 @@ public abstract class LockManager<E> {
     transactionData.remove(transactionState);
     // Collect unblocked transactions
     var unblockedTransactions = new ArrayList<TransactionState<E>>();
-    for (var transactionEntry: transactionData.entrySet()) {
+    for (var transactionEntry : transactionData.entrySet()) {
       if (transactionEntry.getValue().unblock(transactionState)) {
         unblockedTransactions.add(transactionEntry.getKey());
       }
@@ -270,38 +241,5 @@ public abstract class LockManager<E> {
    * @param transactionState - {@link TransactionState}
    * @return {@link List}
    */
-  public List<Lock<E>> computeNextLocksFor(TransactionState<E> transactionState) {
-    var nextOperation = transactionState.peekNextOperationForExecutionChecking();
-    return ModelLevelLockComputer.instance.computeLocksFor(nextOperation);
-  }
-
-  /**
-   * The {@link TransactionInfo} of this lock manager: a read-only view on {@link #lockData} and
-   * {@link #transactionData}. Each method takes the monitor of the lock manager, so the two
-   * indexes are read consistently.
-   */
-  private final class LockManagerTransactionInfo implements TransactionInfo<E> {
-    @Override
-    public boolean isActive(TransactionState<E> transaction) {
-      synchronized (LockManager.this) {
-        return transactionData.containsKey(transaction);
-      }
-    }
-
-    @Override
-    public Set<Lock<E>> heldLocks(TransactionState<E> transaction) {
-      synchronized (LockManager.this) {
-        var data = transactionData.get(transaction);
-        return data == null ? Set.of() : Set.copyOf(data.getHeldLocks());
-      }
-    }
-
-    @Override
-    public Map<TransactionState<E>, LockMode> holders(Lock<E> lock) {
-      synchronized (LockManager.this) {
-        var data = lockData.get(lock);
-        return data == null ? Map.of() : Map.copyOf(data.holders());
-      }
-    }
-  }
+  public abstract List<Lock<E>> computeNextLocksFor(TransactionState<E> transactionState);
 }

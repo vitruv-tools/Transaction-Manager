@@ -5,9 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static tools.vitruv.transactions.management.locking.LockMode.EXCLUSIVE;
+import static tools.vitruv.transactions.management.locking.LockMode.INTENTION_EXCLUSIVE;
 import static tools.vitruv.transactions.management.locking.LockMode.INTENTION_SHARED;
 import static tools.vitruv.transactions.management.locking.LockMode.SHARED;
-import static tools.vitruv.transactions.management.locking.LockMode.SHARED_INTENSIONAL_EXCLUSIVE;
+import static tools.vitruv.transactions.management.locking.LockMode.SHARED_INTENTION_EXCLUSIVE;
 
 import allElementTypes.AllElementTypesPackage;
 import java.util.List;
@@ -19,20 +20,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.stream.Collectors;
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.composite.description.impl.TransactionalChangeImpl;
-import tools.vitruv.transactions.management.locking.deadlocks.DeadlockVictimException;
-import tools.vitruv.transactions.management.locking.KeyLock;
 import tools.vitruv.transactions.management.locking.Lock;
-import tools.vitruv.transactions.management.locking.LockComputer.KeyRequest;
 import tools.vitruv.transactions.management.locking.LockManager;
 import tools.vitruv.transactions.management.locking.LockMode;
-import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
+import tools.vitruv.transactions.management.locking.MetamodelLevelLock;
+import tools.vitruv.transactions.management.locking.MetamodelLevelLockComputer;
+import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
+import tools.vitruv.transactions.management.locking.S2PLLockManager;
+import tools.vitruv.transactions.management.locking.deadlock.DeadlockVictimException;
+import tools.vitruv.transactions.management.locking.deadlock.VictimSelectionStrategy;
 
 /**
  * Tests for the lock modes, strict 2PL with deadlock detection, and hierarchical (type-level)
@@ -40,17 +43,24 @@ import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolu
  */
 class StrictTwoPhaseLockingTest {
   private static final long TIMEOUT_SECONDS = 10;
-  private static final String ROOT_INTEGER_KEY =
-      TypeLevelLockComputer.featureKey(CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE);
-  private static final String ROOT_CLASS_KEY =
-      TypeLevelLockComputer.classKey(AllElementTypesPackage.eINSTANCE.getRoot());
+  /** Three distinct features of Root, used as independent lock targets. */
+  private static final EAttribute SINGLE_VALUED_E_ATTRIBUTE =
+      AllElementTypesPackage.eINSTANCE.getRoot_SingleValuedEAttribute();
+  private static final EAttribute SINGLE_VALUED_PRIMITIVE_TYPE_E_ATTRIBUTE =
+      AllElementTypesPackage.eINSTANCE.getRoot_SingleValuedPrimitiveTypeEAttribute();
+  private static final EAttribute SINGLE_VALUED_UNSETTABLE_E_ATTRIBUTE =
+      AllElementTypesPackage.eINSTANCE.getRoot_SingleValuedUnsettableEAttribute();
+  private static final MetamodelLevelLockComputer METAMODEL_LEVEL =
+      new MetamodelLevelLockComputer();
 
-  private LockManager<EObject> lockManager;
+  private S2PLLockManager lockManager;
   private ExecutorService executor;
 
   @BeforeEach
   void setup() {
-    lockManager = new LockManager<>(new YoungestDiesResolutionStrategy<>());
+    lockManager = new S2PLLockManager(
+        ModelLevelLockComputer.instance,
+        VictimSelectionStrategy.youngestDies());
     executor = Executors.newCachedThreadPool();
   }
 
@@ -71,8 +81,20 @@ class StrictTwoPhaseLockingTest {
     return transaction;
   }
 
-  private static KeyLock<EObject> key(String key, LockMode mode) {
-    return new KeyLock<>(key, mode);
+  private static MetamodelLevelLock<EObject> singleValuedEAttribute(LockMode mode) {
+    return MetamodelLevelLock.onFeature(SINGLE_VALUED_E_ATTRIBUTE, mode);
+  }
+
+  private static MetamodelLevelLock<EObject> singleValuedPrimitiveTypeEAttribute(LockMode mode) {
+    return MetamodelLevelLock.onFeature(SINGLE_VALUED_PRIMITIVE_TYPE_E_ATTRIBUTE, mode);
+  }
+
+  private static MetamodelLevelLock<EObject> singleValuedUnsettableEAttribute(LockMode mode) {
+    return MetamodelLevelLock.onFeature(SINGLE_VALUED_UNSETTABLE_E_ATTRIBUTE, mode);
+  }
+
+  private static MetamodelLevelLock<EObject> rootClass(LockMode mode) {
+    return MetamodelLevelLock.onClass(AllElementTypesPackage.eINSTANCE.getRoot(), mode);
   }
 
   /** Waits until {@code transaction} waits for another transaction (has wait-for edges). */
@@ -108,8 +130,8 @@ class StrictTwoPhaseLockingTest {
 
   @Test
   void testCompatibilityMatrix() {
-    LockMode ix = SHARED_INTENSIONAL_EXCLUSIVE;
-    LockMode six = LockMode.SHARED_WITH_INTENTION_EXCLUSIVE;
+    LockMode ix = INTENTION_EXCLUSIVE;
+    LockMode six = SHARED_INTENTION_EXCLUSIVE;
     Map<LockMode, Set<LockMode>> compatible = Map.of(
         INTENTION_SHARED, Set.of(INTENTION_SHARED, ix, SHARED, six),
         ix, Set.of(INTENTION_SHARED, ix),
@@ -136,22 +158,24 @@ class StrictTwoPhaseLockingTest {
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
-    assertTrue(lockManager.testLock(key("k", SHARED), t1).isEmpty());
-    assertTrue(lockManager.testLock(key("k", SHARED), t2).isEmpty());
-    assertEquals(Set.of(t1, t2), lockManager.testLock(key("k", EXCLUSIVE), t3).orElseThrow());
+    assertTrue(lockManager.testLock(singleValuedEAttribute(SHARED), t1).isEmpty());
+    assertTrue(lockManager.testLock(singleValuedEAttribute(SHARED), t2).isEmpty());
+    assertEquals(Set.of(t1, t2),
+        lockManager.testLock(singleValuedEAttribute(EXCLUSIVE), t3).orElseThrow());
   }
 
   @Test
   void testUpgradeIsBlockedOnlyByOthers() throws InterruptedException {
     var t1 = newTransaction();
     var t2 = newTransaction();
-    assertTrue(lockManager.testLock(key("k", INTENTION_SHARED), t1).isEmpty());
-    assertTrue(lockManager.testLock(key("k", INTENTION_SHARED), t2).isEmpty());
-    assertEquals(Set.of(t2), lockManager.testLock(key("k", EXCLUSIVE), t1).orElseThrow());
+    assertTrue(lockManager.testLock(singleValuedEAttribute(INTENTION_SHARED), t1).isEmpty());
+    assertTrue(lockManager.testLock(singleValuedEAttribute(INTENTION_SHARED), t2).isEmpty());
+    assertEquals(Set.of(t2),
+        lockManager.testLock(singleValuedEAttribute(EXCLUSIVE), t1).orElseThrow());
     // sole holder upgrades
     lockManager.releaseAllLocks(t2, true);
-    assertTrue(lockManager.testLock(key("k", EXCLUSIVE), t1).isEmpty());
-    assertEquals(Set.of(key("k", EXCLUSIVE)), lockManager.getLocksHeldBy(t1));
+    assertTrue(lockManager.testLock(singleValuedEAttribute(EXCLUSIVE), t1).isEmpty());
+    assertEquals(Set.of(singleValuedEAttribute(EXCLUSIVE)), lockManager.getLocksHeldBy(t1));
     assertEquals(EXCLUSIVE, lockManager.getLocksHeldBy(t1).iterator().next().getMode());
   }
 
@@ -161,32 +185,34 @@ class StrictTwoPhaseLockingTest {
   void testWaitingRequestIsGrantedAfterHolderEnds() throws Exception {
     var t1 = newTransaction();
     var t2 = newTransaction();
-    lockManager.acquireLocks(t1, List.of(key("a", EXCLUSIVE)));
-    var request = acquireInBackground(t2, List.of(key("a", SHARED)));
+    lockManager.acquireLocks(t1, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    var request = acquireInBackground(t2, List.of(singleValuedEAttribute(SHARED)));
     assertStillWaiting(request);
-    lockManager.endTransaction(t1, true);
+    lockManager.commit(t1);
     assertCompletes(request);
-    assertEquals(Set.of(key("a", SHARED)), lockManager.getLocksHeldBy(t2));
+    assertEquals(Set.of(singleValuedEAttribute(SHARED)), lockManager.getLocksHeldBy(t2));
   }
 
   @Test
   void testDeadlockRequesterIsYoungest() throws Exception {
     var older = newTransaction();
     var younger = newTransaction();
-    lockManager.acquireLocks(older, List.of(key("a", EXCLUSIVE)));
-    lockManager.acquireLocks(younger, List.of(key("b", EXCLUSIVE)));
-    var olderRequest = acquireInBackground(older, List.of(key("b", EXCLUSIVE)));
+    lockManager.acquireLocks(older, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(younger, List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
+    var olderRequest = acquireInBackground(older,
+        List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
     awaitWaiting(older);
     assertStillWaiting(olderRequest);
 
     var victim = assertThrows(DeadlockVictimException.class,
-        () -> lockManager.acquireLocks(younger, List.of(key("a", EXCLUSIVE))));
+        () -> lockManager.acquireLocks(younger, List.of(singleValuedEAttribute(EXCLUSIVE))));
     assertEquals(Set.of(older, younger), Set.copyOf(victim.getCycle()));
     // the victim keeps its locks until it ends
     assertStillWaiting(olderRequest);
-    lockManager.endTransaction(younger, false);
+    lockManager.abort(younger);
     assertCompletes(olderRequest);
-    assertEquals(Set.of(key("a", EXCLUSIVE), key("b", EXCLUSIVE)),
+    assertEquals(Set.of(singleValuedEAttribute(EXCLUSIVE),
+        singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)),
         lockManager.getLocksHeldBy(older));
   }
 
@@ -194,18 +220,19 @@ class StrictTwoPhaseLockingTest {
   void testDeadlockVictimIsWokenUp() throws Exception {
     var older = newTransaction();
     var younger = newTransaction();
-    lockManager.acquireLocks(older, List.of(key("a", EXCLUSIVE)));
-    lockManager.acquireLocks(younger, List.of(key("b", EXCLUSIVE)));
+    lockManager.acquireLocks(older, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(younger, List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
     // the younger one waits first, the older one closes the cycle
-    var youngerRequest = acquireInBackground(younger, List.of(key("a", EXCLUSIVE)));
+    var youngerRequest = acquireInBackground(younger, List.of(singleValuedEAttribute(EXCLUSIVE)));
     awaitWaiting(younger);
-    var olderRequest = acquireInBackground(older, List.of(key("b", EXCLUSIVE)));
+    var olderRequest = acquireInBackground(older,
+        List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
 
     var failure = assertThrows(ExecutionException.class,
         () -> youngerRequest.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
     assertTrue(failure.getCause() instanceof DeadlockVictimException);
     assertStillWaiting(olderRequest);
-    lockManager.endTransaction(younger, false);
+    lockManager.abort(younger);
     assertCompletes(olderRequest);
   }
 
@@ -214,19 +241,19 @@ class StrictTwoPhaseLockingTest {
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
-    lockManager.acquireLocks(t1, List.of(key("a", EXCLUSIVE)));
-    lockManager.acquireLocks(t2, List.of(key("b", EXCLUSIVE)));
-    lockManager.acquireLocks(t3, List.of(key("c", SHARED)));
-    var r1 = acquireInBackground(t1, List.of(key("b", SHARED)));
+    lockManager.acquireLocks(t1, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(t2, List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(t3, List.of(singleValuedUnsettableEAttribute(SHARED)));
+    var r1 = acquireInBackground(t1, List.of(singleValuedPrimitiveTypeEAttribute(SHARED)));
     awaitWaiting(t1);
-    var r2 = acquireInBackground(t2, List.of(key("c", EXCLUSIVE)));
+    var r2 = acquireInBackground(t2, List.of(singleValuedUnsettableEAttribute(EXCLUSIVE)));
     awaitWaiting(t2);
     var victim = assertThrows(DeadlockVictimException.class,
-        () -> lockManager.acquireLocks(t3, List.of(key("a", INTENTION_SHARED))));
+        () -> lockManager.acquireLocks(t3, List.of(singleValuedEAttribute(INTENTION_SHARED))));
     assertEquals(3, victim.getCycle().size());
-    lockManager.endTransaction(t3, false);
+    lockManager.abort(t3);
     assertCompletes(r2);
-    lockManager.endTransaction(t2, true);
+    lockManager.commit(t2);
     assertCompletes(r1);
   }
 
@@ -236,77 +263,73 @@ class StrictTwoPhaseLockingTest {
     var victimChange = newChange();
     var victim = lockManager.submitTransaction(victimChange);
     victim.setToRunning();
-    lockManager.acquireLocks(older, List.of(key("a", EXCLUSIVE)));
-    lockManager.acquireLocks(victim, List.of(key("b", EXCLUSIVE)));
-    var olderRequest = acquireInBackground(older, List.of(key("b", EXCLUSIVE)));
+    lockManager.acquireLocks(older, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(victim, List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
+    var olderRequest = acquireInBackground(older,
+        List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
     awaitWaiting(older);
     assertThrows(DeadlockVictimException.class,
-        () -> lockManager.acquireLocks(victim, List.of(key("a", EXCLUSIVE))));
-    lockManager.endTransaction(victim, false);
+        () -> lockManager.acquireLocks(victim, List.of(singleValuedEAttribute(EXCLUSIVE))));
+    lockManager.abort(victim);
     assertCompletes(olderRequest);
-    lockManager.endTransaction(older, true);
+    lockManager.commit(older);
 
     // restart the victim; a transaction submitted after the first attempt is younger
     var newer = newTransaction();
     var restarted = lockManager.submitTransaction(victimChange);
     restarted.setToRunning();
-    lockManager.acquireLocks(restarted, List.of(key("a", EXCLUSIVE)));
-    lockManager.acquireLocks(newer, List.of(key("b", EXCLUSIVE)));
-    var restartedRequest = acquireInBackground(restarted, List.of(key("b", EXCLUSIVE)));
+    lockManager.acquireLocks(restarted, List.of(singleValuedEAttribute(EXCLUSIVE)));
+    lockManager.acquireLocks(newer, List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
+    var restartedRequest = acquireInBackground(restarted,
+        List.of(singleValuedPrimitiveTypeEAttribute(EXCLUSIVE)));
     awaitWaiting(restarted);
     assertThrows(DeadlockVictimException.class,
-        () -> lockManager.acquireLocks(newer, List.of(key("a", EXCLUSIVE))));
-    lockManager.endTransaction(newer, false);
+        () -> lockManager.acquireLocks(newer, List.of(singleValuedEAttribute(EXCLUSIVE))));
+    lockManager.abort(newer);
     assertCompletes(restartedRequest);
   }
 
-  // Hierarchical locks
+  // ------------------------------------------------------------------ metamodel-level locks
 
-  private static <E> List<KeyLock<E>> provider(KeyRequest... requests) {
-
-  }
-
-  private static <E> List<KeyLock<E>> noKeys() {
-    return List.of();
-  }
-
-  private static Map<String, LockMode> keyLocks(List<Lock<EObject>> locks) {
-    return locks.stream().filter(KeyLock.class::isInstance)
-        .collect(Collectors.toMap(l -> ((KeyLock<EObject>) l).getKey(), Lock::getMode));
+  private static Map<String, LockMode> metamodelLevelLocks(List<Lock<EObject>> locks) {
+    Map<String, LockMode> result = new java.util.HashMap<>();
+    for (Lock<EObject> lock : locks) {
+      if (lock instanceof MetamodelLevelLock<EObject> node) {
+        result.put(node.getKind() + " " + node.getNode().getName(), lock.getMode());
+      }
+    }
+    return result;
   }
 
   @Test
-  void testInstanceLocksImplyTypeLevelIntentions() {
+  void testInstanceLocksImplyMetamodelLevelIntentions() {
     EChange<EObject> change =
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT);
-    var locks = new TypeLevelLockComputer(noKeys()).computeLocksFor(change);
-    var keys = keyLocks(locks);
-    assertEquals(SHARED_INTENSIONAL_EXCLUSIVE, keys.get(ROOT_INTEGER_KEY));
-    assertEquals(SHARED_INTENSIONAL_EXCLUSIVE, keys.get(ROOT_CLASS_KEY));
-    assertEquals(SHARED_INTENSIONAL_EXCLUSIVE,
-        keys.get(TypeLevelLockComputer.metamodelKey(AllElementTypesPackage.eINSTANCE.getRoot())));
-    // the provider's read of all roots and the instance write merge into SIX
-    var merged = keyLocks(new TypeLevelLockComputer(provider(new KeyRequest(ROOT_CLASS_KEY,
-        SHARED))).computeLocksFor(change));
-    assertEquals(LockMode.SHARED_WITH_INTENTION_EXCLUSIVE, merged.get(ROOT_CLASS_KEY));
+    var nodes = metamodelLevelLocks(METAMODEL_LEVEL.locksFor(change));
+    assertEquals(INTENTION_EXCLUSIVE, nodes.get("FEATURE " + SINGLE_VALUED_E_ATTRIBUTE.getName()));
+    assertEquals(INTENTION_EXCLUSIVE, nodes.get("CLASS Root"));
+    assertEquals(INTENTION_EXCLUSIVE,
+        nodes.get("METAMODEL " + AllElementTypesPackage.eINSTANCE.getName()));
+    // reading all roots and writing one instance merge into SIX
+    var merged = metamodelLevelLocks(MetamodelLevelLockComputer.withIntentions(
+        ModelLevelLockComputer.instance.locksFor(change), List.of(rootClass(SHARED))));
+    assertEquals(SHARED_INTENTION_EXCLUSIVE, merged.get("CLASS Root"));
   }
 
   @Test
-  void testTypeLevelWriteConflictsWithInstanceWrite() throws Exception {
-    // t1's reactions write the integer attribute of any root
-    var writer = new TypeLevelLockComputer(
-        provider(new KeyRequest(ROOT_INTEGER_KEY, EXCLUSIVE),
-            new KeyRequest("mm:" + AllElementTypesPackage.eNS_URI, SHARED_INTENSIONAL_EXCLUSIVE)));
-    var plain = new TypeLevelLockComputer(noKeys());
+  void testMetamodelLevelWriteConflictsWithInstanceWrite() throws Exception {
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
-    lockManager.acquireLocks(t1,
-        writer.computeLocksFor(CommonCreatorClasses.getIdentifiedInsertReferenceChange()));
+    // t1's reactions write the integer attribute of any root
+    lockManager.acquireLocks(t1, MetamodelLevelLockComputer.withIntentions(
+        ModelLevelLockComputer.instance.locksFor(
+            CommonCreatorClasses.getIdentifiedInsertReferenceChange()),
+        List.of(singleValuedEAttribute(EXCLUSIVE))));
 
     // t2 changes that attribute of ROOT: waits for t1
-    var conflicting = acquireInBackground(t2, plain.computeLocksFor(
+    var conflicting = acquireInBackground(t2, METAMODEL_LEVEL.locksFor(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT)));
     assertStillWaiting(conflicting);
@@ -314,29 +337,28 @@ class StrictTwoPhaseLockingTest {
     // t3 changes another attribute of ROOT: compatible
     EChange<EObject> otherAttribute = CommonCreatorClasses.E_CHANGE_FACTORY
         .createReplaceSingleAttributeChange((EObject) CommonCreatorClasses.ROOT,
-            CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE_2, 0, 1);
-    assertCompletes(acquireInBackground(t3, plain.computeLocksFor(otherAttribute)));
+            SINGLE_VALUED_PRIMITIVE_TYPE_E_ATTRIBUTE, 0, 1);
+    assertCompletes(acquireInBackground(t3, METAMODEL_LEVEL.locksFor(otherAttribute)));
     awaitWaiting(t2);
 
-    lockManager.endTransaction(t1, true);
+    lockManager.commit(t1);
     assertCompletes(conflicting);
   }
 
   @Test
-  void testTypeLevelReadOfAllInstancesConflictsWithInstanceWrite() throws Exception {
-    var plain = new TypeLevelLockComputer(noKeys());
+  void testMetamodelLevelReadOfAllInstancesConflictsWithInstanceWrite() throws Exception {
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
-    lockManager.acquireLocks(t1, plain.computeLocksFor(
+    lockManager.acquireLocks(t1, METAMODEL_LEVEL.locksFor(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT)));
     // reading all roots (e.g. a reaction iterating over them) waits for the instance write
-    var blocked = lockManager.testLock(key(ROOT_CLASS_KEY, SHARED), t2);
+    var blocked = lockManager.testLock(rootClass(SHARED), t2);
     assertEquals(Set.of(t1), blocked.orElseThrow());
-    lockManager.endTransaction(t1, true);
+    lockManager.commit(t1);
     // two readers of all roots do not conflict
-    assertTrue(lockManager.testLock(key(ROOT_CLASS_KEY, SHARED), t2).isEmpty());
-    assertTrue(lockManager.testLock(key(ROOT_CLASS_KEY, SHARED), t3).isEmpty());
+    assertTrue(lockManager.testLock(rootClass(SHARED), t2).isEmpty());
+    assertTrue(lockManager.testLock(rootClass(SHARED), t3).isEmpty());
   }
 }

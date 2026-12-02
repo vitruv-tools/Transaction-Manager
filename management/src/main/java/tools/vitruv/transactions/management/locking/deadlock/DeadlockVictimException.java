@@ -9,7 +9,7 @@ import tools.vitruv.transactions.management.locking.S2PLLockManager;
  * Thrown to the transaction that was chosen as victim to break a deadlock. The transaction keeps
  * its locks until it ends: the caller has to undo its changes and then call
  * {@link S2PLLockManager#endTransaction(TransactionState, boolean)} with {@code committed = false}
- * (to resubmit it) or {@link S2PLLockManager#cancelTransaction(TransactionState)}.
+ * (to resubmit it) or {@link S2PLLockManager#cancel(TransactionState)}.
  */
 public class DeadlockVictimException extends Exception {
   private static final long serialVersionUID = 1L;

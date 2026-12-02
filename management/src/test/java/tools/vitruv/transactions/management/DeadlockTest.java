@@ -23,7 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.vitruv.transactions.management.locking.ElementLock;
 import tools.vitruv.transactions.management.locking.LockMode;
-import tools.vitruv.transactions.management.locking.ModelLevelLockProvider;
+import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
 import tools.vitruv.transactions.management.locking.S2PLLockManager;
 import tools.vitruv.transactions.management.locking.deadlock.DeadlockDetector;
 import tools.vitruv.transactions.management.locking.deadlock.DeadlockVictimException;
@@ -38,16 +38,16 @@ class DeadlockTest {
   private final EObject b = AllElementTypesFactory.eINSTANCE.createRoot();
   private final EObject c = AllElementTypesFactory.eINSTANCE.createRoot();
 
-  private S2PLLockManager<EObject> lockManager;
+  private S2PLLockManager lockManager;
   private ExecutorService executor;
   private S2PLTestSupport support;
 
   @BeforeEach
   void setup() {
-    use(new S2PLLockManager<>());
+    use(new S2PLLockManager());
   }
 
-  private void use(S2PLLockManager<EObject> manager) {
+  private void use(S2PLLockManager manager) {
     lockManager = manager;
     if (executor != null) {
       executor.shutdownNow();
@@ -80,7 +80,7 @@ class DeadlockTest {
     assertEquals(Set.of(older, younger), Set.copyOf(victim.getCycle()));
     // the victim keeps its locks until it ends
     assertStillWaiting(olderRequest);
-    lockManager.endTransaction(younger, false);
+    lockManager.abort(younger);
     assertCompletes(olderRequest);
     assertEquals(Set.of(lock(a, EXCLUSIVE), lock(b, EXCLUSIVE)),
         lockManager.getLocksHeldBy(older));
@@ -101,7 +101,7 @@ class DeadlockTest {
         () -> youngerRequest.get(S2PLTestSupport.TIMEOUT_SECONDS, TimeUnit.SECONDS));
     assertTrue(failure.getCause() instanceof DeadlockVictimException);
     assertStillWaiting(olderRequest);
-    lockManager.endTransaction(younger, false);
+    lockManager.abort(younger);
     assertCompletes(olderRequest);
   }
 
@@ -120,9 +120,9 @@ class DeadlockTest {
     var victim = assertThrows(DeadlockVictimException.class,
         () -> lockManager.acquireLocks(t3, List.of(lock(a, INTENTION_SHARED))));
     assertEquals(3, victim.getCycle().size());
-    lockManager.endTransaction(t3, false);
+    lockManager.abort(t3);
     assertCompletes(r2);
-    lockManager.endTransaction(t2, true);
+    lockManager.commit(t2);
     assertCompletes(r1);
   }
 
@@ -138,9 +138,9 @@ class DeadlockTest {
     support.awaitWaiting(older);
     assertThrows(DeadlockVictimException.class,
         () -> lockManager.acquireLocks(victim, List.of(lock(a, EXCLUSIVE))));
-    lockManager.endTransaction(victim, false);
+    lockManager.abort(victim);
     assertCompletes(olderRequest);
-    lockManager.endTransaction(older, true);
+    lockManager.commit(older);
 
     // restart the victim; a transaction submitted after the first attempt is younger
     var newer = support.newTransaction();
@@ -152,13 +152,13 @@ class DeadlockTest {
     support.awaitWaiting(restarted);
     assertThrows(DeadlockVictimException.class,
         () -> lockManager.acquireLocks(newer, List.of(lock(a, EXCLUSIVE))));
-    lockManager.endTransaction(newer, false);
+    lockManager.abort(newer);
     assertCompletes(restartedRequest);
   }
 
   @Test
   void testRequesterDiesStrategy() throws Exception {
-    use(new S2PLLockManager<>(new ModelLevelLockProvider<>(),
+    use(new S2PLLockManager(ModelLevelLockComputer.instance,
         VictimSelectionStrategy.requesterDies()));
     var older = support.newTransaction();
     var younger = support.newTransaction();
@@ -169,7 +169,7 @@ class DeadlockTest {
     // the older one closes the cycle and, as requester, dies (youngest dies would spare it)
     assertThrows(DeadlockVictimException.class,
         () -> lockManager.acquireLocks(older, List.of(lock(b, EXCLUSIVE))));
-    lockManager.endTransaction(older, false);
+    lockManager.abort(older);
     assertCompletes(youngerRequest);
   }
 
@@ -178,9 +178,9 @@ class DeadlockTest {
     var committed = support.newTransaction();
     var aborted = support.newTransaction();
     var cancelled = support.newTransaction();
-    lockManager.endTransaction(committed, true);
-    lockManager.endTransaction(aborted, false);
-    lockManager.cancelTransaction(cancelled);
+    lockManager.commit(committed);
+    lockManager.abort(aborted);
+    lockManager.cancel(cancelled);
     assertFalse(lockManager.keepsAgeOf(committed));
     assertTrue(lockManager.keepsAgeOf(aborted), "may be resubmitted");
     assertFalse(lockManager.keepsAgeOf(cancelled), "will not be resubmitted");

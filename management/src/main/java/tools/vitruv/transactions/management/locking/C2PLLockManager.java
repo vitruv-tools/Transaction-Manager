@@ -13,7 +13,7 @@ import tools.vitruv.transactions.management.TransactionStatus;
 
 /**
  * Conservative two-phase locking with backoff: before an operation of a transaction is
- * executed, all locks it requires (computed by the {@link ModelLevelLockProvider}) are requested;
+ * executed, all locks it requires (computed by the {@link ModelLevelLockComputer}) are requested;
  * if one is held incompatibly, the transaction is marked as blocked by the holders and, with
  * backoff, releases its locks, to be restarted once it is unblocked.
  *
@@ -35,7 +35,7 @@ public class C2PLLockManager extends LockManager<EObject> {
       TransactionState<EObject> transactionState,
       boolean backoff)
       throws InterruptedException {
-    var data = lockingData(transactionState);
+    var data = getLockingData(transactionState);
     checkArgument(!data.isUnlocking(),
         "Transaction has started to unlock; it must not acquire further locks!");
     checkArgument(transactionState.getStatus() == TransactionStatus.RUNNING,
@@ -62,6 +62,52 @@ public class C2PLLockManager extends LockManager<EObject> {
 
     transactionState.markNextOperationAsExecutable();
     return Optional.empty();
+  }
+
+  /**
+   * Commits {@code transactionState}, assuming that all its operations have been executed,
+   * and all its locks have been released.
+   *
+   * <p>Upon that point, we update the {@code waitsForGraph} relation, and return all
+   * transactions that are now unblocked.
+   *
+   * @param transactionState - {@link TransactionState}
+   * @return {@link Collection}
+   */
+  @Override
+  public synchronized Collection<TransactionState<EObject>> commit(
+      TransactionState<EObject> transactionState) {
+    checkArgument(transactionState.getStatus() == TransactionStatus.RUNNING,
+        "Only running transactions can be committed!");
+    checkArgument(!transactionState.wantsToAcquireLocks(),
+        "Only transactions that have no more operations can be committed!");
+    checkForReleaseOfAllLocks(transactionState);
+    var unblocked = unblockTransactionsBlockedBy(transactionState);
+    notifyAll();
+    return unblocked;
+  }
+
+  /**
+   * Aborts an aborting {@code transactionState}, assuming that all its executed operations
+   * have been inverted and all its locks have been released.
+   *
+   * <p>Upon that point, we update the {@code waitsForGraph} relation, and return all
+   * transactions that are now unblocked.
+   *
+   * @param transactionState - {@link TransactionState}
+   * @return {@link Collection}
+   */
+  @Override
+  public synchronized Collection<TransactionState<EObject>> abort(
+      TransactionState<EObject> transactionState) {
+    checkArgument(transactionState.getStatus() == TransactionStatus.ABORTING,
+        "Only aborting transactions may be aborted!");
+    checkArgument(!transactionState.hasOperationsToInvert(),
+        "Transaction still has operations to invert!");
+    checkForReleaseOfAllLocks(transactionState);
+    var unblocked = unblockTransactionsBlockedBy(transactionState);
+    notifyAll();
+    return unblocked;
   }
 
   /**

@@ -44,7 +44,6 @@ import tools.vitruv.transactions.management.locking.ElementLock;
 import tools.vitruv.transactions.management.locking.FeatureLock;
 import tools.vitruv.transactions.management.locking.Lock;
 import tools.vitruv.transactions.management.locking.MetamodelLevelLockComputer;
-import tools.vitruv.transactions.management.locking.ModelLevelLockProvider;
 import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
 import tools.vitruv.transactions.management.locking.LockManager;
@@ -60,11 +59,11 @@ import tools.vitruv.transactions.management.locking.TransactionLockingData;
 public class LockingTest {
 
   private static final Random random = new Random();
-  private C2PLLockManager<EObject> lockManager;
+  private C2PLLockManager lockManager;
 
   @BeforeEach
   void setup() {
-    lockManager = new C2PLLockManager<>();
+    lockManager = new C2PLLockManager();
   }
 
   /**
@@ -75,8 +74,7 @@ public class LockingTest {
   void testCorrectComputationOfLocks() {
     // CreateEChange
     var createRootChange = CommonCreatorClasses.getCreateRootEObjectChange();
-    var locksForCreateRootChange = ModelLevelLockProvider.computeLocksFor(createRootChange);
-    var locksForCreateRootChange = ModelLevelLockComputer.instance.computeLocksFor(createRootChange);
+    var locksForCreateRootChange = ModelLevelLockComputer.instance.locksFor(createRootChange);
     assertEquals(1, locksForCreateRootChange.size());
     var createLock = (ElementLock<EObject>) locksForCreateRootChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, createLock.getRoot());
@@ -85,8 +83,7 @@ public class LockingTest {
     // DeleteEChange
     var deleteRootChange = CommonCreatorClasses
             .getDeleteRootEObjectChange(CommonCreatorClasses.ROOT);
-    var locksForDeleteRootChange = ModelLevelLockProvider.computeLocksFor(deleteRootChange);
-    var locksForDeleteRootChange = ModelLevelLockComputer.instance.computeLocksFor(deleteRootChange);
+    var locksForDeleteRootChange = ModelLevelLockComputer.instance.locksFor(deleteRootChange);
 
     assertEquals(1, locksForDeleteRootChange.size());
     var deleteLock = (ElementLock<EObject>) locksForDeleteRootChange.get(0);
@@ -96,8 +93,7 @@ public class LockingTest {
     // ReplaceEAttributeEChange
     var setRootEAttributeChange = CommonCreatorClasses
             .getRootIntegerReplaceSingleValuedEAttributeChange(CommonCreatorClasses.ROOT);
-    var locksForReplaceAttributeChange = ModelLevelLockProvider.computeLocksFor(setRootEAttributeChange);
-    var locksForReplaceAttributeChange = ModelLevelLockComputer.instance.computeLocksFor(setRootEAttributeChange);
+    var locksForReplaceAttributeChange = ModelLevelLockComputer.instance.locksFor(setRootEAttributeChange);
     assertEquals(2, locksForReplaceAttributeChange.size());
     var lockOnRoot = (ElementLock<EObject>) locksForReplaceAttributeChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRoot.getRoot());
@@ -110,8 +106,7 @@ public class LockingTest {
     // InsertReferenceEChange
     var insertRootEReferenceChange = CommonCreatorClasses.getIdentifiedInsertReferenceChange();
 
-    var locksForInsertReferenceChange = ModelLevelLockProvider.computeLocksFor(insertRootEReferenceChange);
-    var locksForInsertReferenceChange = ModelLevelLockComputer.instance.computeLocksFor(insertRootEReferenceChange);
+    var locksForInsertReferenceChange = ModelLevelLockComputer.instance.locksFor(insertRootEReferenceChange);
     assertEquals(3, locksForInsertReferenceChange.size());
     var lockOnRootInsert = (ElementLock<EObject>) locksForInsertReferenceChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootInsert.getRoot());
@@ -128,8 +123,7 @@ public class LockingTest {
     // RemoveReferenceEChange
     var removeRootEReferenceChange = CommonCreatorClasses.getIdentifiedRemoveEReferenceChange();
 
-    var locksForRemoveReferenceChange = ModelLevelLockProvider.computeLocksFor(removeRootEReferenceChange);
-    var locksForRemoveReferenceChange = ModelLevelLockComputer.instance.computeLocksFor(removeRootEReferenceChange);
+    var locksForRemoveReferenceChange = ModelLevelLockComputer.instance.locksFor(removeRootEReferenceChange);
     assertEquals(3, locksForRemoveReferenceChange.size());
     var lockOnRootRemove = (ElementLock<EObject>) locksForRemoveReferenceChange.get(0);
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootRemove.getRoot());
@@ -185,12 +179,12 @@ public class LockingTest {
     Collections.shuffle(blockingStatesTwo);
 
     var thread1 = new Thread(() -> {
-      for (var blockingState: blockingStatesOne) {
+      for (var blockingState : blockingStatesOne) {
         lockingData.blockOn(blockingState);
       }
     });
     var thread2 = new Thread(() -> {
-      for (var blockingState: blockingStatesTwo) {
+      for (var blockingState : blockingStatesTwo) {
         lockingData.blockOn(blockingState);
       }
     });
@@ -210,14 +204,14 @@ public class LockingTest {
     AtomicInteger counter = new AtomicInteger();
     // Unblock in different orders
     thread1 = new Thread(() -> {
-      for (var unblockingState: blockingStatesOne) {
+      for (var unblockingState : blockingStatesOne) {
         if (lockingData.unblock(unblockingState)) {
           counter.incrementAndGet();
         }
       }
     });
     thread2 = new Thread(() -> {
-      for (var unblockingState: blockingStatesTwo) {
+      for (var unblockingState : blockingStatesTwo) {
         if (lockingData.unblock(unblockingState)) {
           counter.incrementAndGet();
         }
@@ -254,10 +248,12 @@ public class LockingTest {
         ePackage.getRoot_SingleValuedPrimitiveTypeEAttribute(),
         ePackage.getIdentified_Id()
     };
-    TypeInferringAtomicEChangeFactory changeFactory = TypeInferringAtomicEChangeFactory.getInstance();
+    TypeInferringAtomicEChangeFactory changeFactory =
+        TypeInferringAtomicEChangeFactory.getInstance();
 
     // Mapping of waiting Txs to counters how often they were unlocked
-    Map<TransactionState<EObject>, AtomicInteger> unlockCounter = new ConcurrentHashMap<>();
+    Map<TransactionState<EObject>, AtomicInteger> unlockCounter
+        = new ConcurrentHashMap<>();
 
     // Create subgraphs:
     for (int i = 0; i < noOfSubgraphs; i++) {
@@ -295,17 +291,6 @@ public class LockingTest {
       waitingTx.setToRunning();
       assertEquals(waitedTxs, lockManager.acquireLocksForNextOperation(waitingTx, true).get());
     }
-
-    // Run 4 threads in parallel
-    // Each thread commits a waited transaction
-    // It retrieves any unblocked transactions
-    // And from there, it increments the unblocked counter
-//    Thread unlockingThread = new Thread(() -> {
-//      for (var transactionsToUnlock: transactionsToProcessForEachThread.get(0)) {
-//        lockManager.releaseLock();
-//      }
-//    });
-
   }
 
   /**
@@ -325,8 +310,7 @@ public class LockingTest {
             CommonCreatorClasses.getDeleteRootEObjectChange(CommonCreatorClasses.ROOT)
     );
     var vitruviusChange = new TransactionalChangeImpl<>(changes);
-    var lockManager = new C2PLLockManager<EObject>();
-    var lockManager = new LockManager<EObject>(new YoungestDiesResolutionStrategy<>());
+    var lockManager = new C2PLLockManager();
 
     // Submit transaction
     var transaction = lockManager.submitTransaction(vitruviusChange);
@@ -438,7 +422,7 @@ public class LockingTest {
   }
 
   @Test
-  void testSingleTransactionUnlocking() throws InterruptedException{
+  void testSingleTransactionUnlocking() throws InterruptedException {
     // Create transaction, with two operations
     var transaction1 = lockManager.submitTransaction(
         new TransactionalChangeImpl<>(
@@ -491,7 +475,8 @@ public class LockingTest {
             () -> lockManager.acquireLocksForNextOperation(transaction1, true));
   }
 
-  void assertLockConflict(EChange<EObject> change1, EChange<EObject> change2) throws InterruptedException{
+  void assertLockConflict(EChange<EObject> change1, EChange<EObject> change2)
+      throws InterruptedException {
     setup();
     // Create two transactions
     var transaction1 = lockManager.submitTransaction(
@@ -515,7 +500,8 @@ public class LockingTest {
     assertTrue(lockManager.getLocksHeldBy(transaction2).isEmpty());
   }
 
-  void assertLockCompatibility(EChange<EObject> change1, EChange<EObject> change2) throws InterruptedException {
+  void assertLockCompatibility(EChange<EObject> change1, EChange<EObject> change2)
+      throws InterruptedException {
     setup();
     // Create two transactions
     var transaction1 = lockManager.submitTransaction(
@@ -534,7 +520,7 @@ public class LockingTest {
     // Assert Transaction 2 holds its requested locks
     assertEquals(
             lockManager.getLocksHeldBy(transaction2),
-            new HashSet<>(ModelLevelLockComputer.instance.computeLocksFor(change2))
+            new HashSet<>(ModelLevelLockComputer.instance.locksFor(change2))
     );
   }
 
@@ -658,8 +644,10 @@ public class LockingTest {
 
     // Execute operations 1 and 2 of transactionThatIsBlocked
     transactionThatIsBlocked.setToRunning();
-    assertFalse(lockManager.acquireLocksForNextOperation(transactionThatIsBlocked, true).isPresent());
-    assertFalse(lockManager.acquireLocksForNextOperation(transactionThatIsBlocked, true).isPresent());
+    assertFalse(lockManager.acquireLocksForNextOperation(transactionThatIsBlocked, true)
+        .isPresent());
+    assertFalse(lockManager.acquireLocksForNextOperation(transactionThatIsBlocked, true)
+        .isPresent());
 
     // Now pretend that we need to release locks
     transactionThatIsBlocked.setToBlocked();
@@ -701,11 +689,11 @@ public class LockingTest {
   private static class LockRequestingRunnable implements Runnable {
     @Getter
     private final Set<Lock<EObject>> locks = new HashSet<>();
-    private final C2PLLockManager<EObject> manager;
+    private final C2PLLockManager manager;
     @Getter
     private TransactionState<EObject> transactionState;
 
-    LockRequestingRunnable(C2PLLockManager<EObject> manager) {
+    LockRequestingRunnable(C2PLLockManager manager) {
       this.manager = manager;
     }
 
@@ -725,10 +713,8 @@ public class LockingTest {
               List.of(attributeChange)
       ));
       transactionState.setToRunning();
-      // Request locks
-      Optional<Set<TransactionState<EObject>>> blockingTransactions = Optional.empty();
       try {
-        blockingTransactions = manager.acquireLocksForNextOperation(transactionState, true);
+        manager.acquireLocksForNextOperation(transactionState, true);
       } catch (InterruptedException e) {
         System.out.println("oops");
       }
@@ -860,7 +846,7 @@ public class LockingTest {
   }
 
   /**
-   * Checks the behavior of aborting transactions:
+   * Checks the behavior of aborting transactions. Procedure:
    * <ol>
    *     <li>They may not acquire locks, only release them</li>
    *     <li>Aborting transactions may only be aborted when all operations have been undone</li>
@@ -869,7 +855,7 @@ public class LockingTest {
    * </ol>
    */
   @Test
-  void testLockingBehaviorOfAbortingTransactions() throws InterruptedException{
+  void testLockingBehaviorOfAbortingTransactions() throws InterruptedException {
     var root = CommonCreatorClasses.ROOT;
 
     var transactionToAbort = lockManager.submitTransaction(
@@ -957,15 +943,15 @@ public class LockingTest {
     assertEquals(x, LockMode.highestLockMode(six, x));
     assertEquals(s, LockMode.highestLockMode(is, s));
     assertEquals(ix, LockMode.highestLockMode(ix, is));
-    assertEquals(ix, six.intention());
-    assertEquals(is, s.intention());
-    assertEquals(ix, x.intention());
+    assertEquals(ix, six.toIntentionalMode());
+    assertEquals(is, s.toIntentionalMode());
+    assertEquals(ix, x.toIntentionalMode());
   }
 
   /** Several readers may hold a lock; a writer is blocked by all of them. */
   @Test
   void testSharedReadersBlockWriter() throws InterruptedException {
-    var manager = new S2PLLockManager<EObject>();
+    var manager = new S2PLLockManager();
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
     var t2 = support.newTransaction();
@@ -981,7 +967,7 @@ public class LockingTest {
   /** A transaction upgrading its own lock is blocked only by other holders. */
   @Test
   void testUpgradeIsBlockedOnlyByOthers() throws InterruptedException {
-    var manager = new S2PLLockManager<EObject>();
+    var manager = new S2PLLockManager();
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
     var t2 = support.newTransaction();
@@ -1002,7 +988,7 @@ public class LockingTest {
   /** A waiting request of the strict 2PL lock manager is granted when the holder ends. */
   @Test
   void testWaitingRequestIsGrantedAfterHolderEnds() throws Exception {
-    var manager = new S2PLLockManager<EObject>();
+    var manager = new S2PLLockManager();
     var executor = java.util.concurrent.Executors.newCachedThreadPool();
     try {
       var support = new S2PLTestSupport(manager, executor);
@@ -1012,7 +998,7 @@ public class LockingTest {
       manager.acquireLocks(t1, List.of(element));
       var request = support.acquireInBackground(t2, List.of(element.convert(LockMode.SHARED)));
       S2PLTestSupport.assertStillWaiting(request);
-      manager.endTransaction(t1, true);
+      manager.commit(t1);
       S2PLTestSupport.assertCompletes(request);
       assertEquals(Set.of(element), manager.getLocksHeldBy(t2));
     } finally {
@@ -1022,8 +1008,7 @@ public class LockingTest {
 
   // ------------------------------------------------------------------ metamodel-level locks
 
-  private static final MetamodelLevelLockComputer MODEL_LEVEL_ONLY =
-      new MetamodelLevelLockComputer(change -> List.of());
+  private static final MetamodelLevelLockComputer MODEL_LEVEL_ONLY = new MetamodelLevelLockComputer();
 
   private static Map<String, LockMode> metamodelLevelLocks(List<Lock<EObject>> locks) {
     Map<String, LockMode> result = new java.util.HashMap<>();
@@ -1035,7 +1020,9 @@ public class LockingTest {
     return result;
   }
 
-  /** Model-level locks imply intention locks on the metamodel-level nodes above them. */
+  /**
+   * Model-level locks imply intention locks on the metamodel-level nodes above them.
+   */
   @Test
   void testModelLevelLocksImplyMetamodelLevelIntentions() {
     EChange<EObject> change =
@@ -1047,47 +1034,51 @@ public class LockingTest {
         + CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE.getName()));
     assertEquals(ix, nodes.get("CLASS Root"));
     assertEquals(ix, nodes.get("METAMODEL " + AllElementTypesPackage.eINSTANCE.getName()));
+
     // reading all roots while writing one: the requests merge into SIX
-    var readAllRoots = new MetamodelLevelLockComputer(c -> List.of(
-        MetamodelLevelLock.onClass(AllElementTypesPackage.eINSTANCE.getRoot(), LockMode.SHARED)));
+    MetamodelLevelLock<EObject> readLockOnAllRoots = MetamodelLevelLock.onClass(
+        AllElementTypesPackage.eINSTANCE.getRoot(), LockMode.SHARED);
+    List<Lock<EObject>> readAndWriteLocks =
+        MetamodelLevelLockComputer.withIntentions(MODEL_LEVEL_ONLY.locksFor(change),
+        List.of(readLockOnAllRoots));
     assertEquals(LockMode.SHARED_INTENTION_EXCLUSIVE,
-        metamodelLevelLocks(readAllRoots.locksFor(change)).get("CLASS Root"));
+        metamodelLevelLocks(readAndWriteLocks).get("CLASS Root"));
   }
 
   /**
-   * Writing a feature on all instances conflicts with writing it on one element, not with writing
-   * another feature.
+   * Writing a feature f on all instances conflicts with writing f on one element, not with writing
+   * another feature f2.
    */
   @Test
   void testMetamodelLevelWriteConflictsWithModelLevelWrite() throws Exception {
-    var manager = new S2PLLockManager<EObject>();
+    var manager = new S2PLLockManager();
     var executor = java.util.concurrent.Executors.newCachedThreadPool();
     try {
       var support = new S2PLTestSupport(manager, executor);
       // t1's propagation writes the integer attribute of any root
-      var writer = new MetamodelLevelLockComputer(change -> List.of(MetamodelLevelLock.onFeature(
-          CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE, LockMode.EXCLUSIVE)));
+      var metamodelLevelLockComputer = new MetamodelLevelLockComputer();
       var t1 = support.newTransaction();
       var t2 = support.newTransaction();
       var t3 = support.newTransaction();
-      manager.acquireLocks(t1,
-          writer.locksFor(CommonCreatorClasses.getIdentifiedInsertReferenceChange()));
+      manager.acquireLocks(t1, metamodelLevelLockComputer.locksFor(
+          CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
+              CommonCreatorClasses.ROOT)));
 
-      // t2 changes that attribute of ROOT: waits for t1
+      // t2 changes the integer attribute of a specific ROOT, thus waits for t1
       var conflicting = support.acquireInBackground(t2, MODEL_LEVEL_ONLY.locksFor(
           CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
               CommonCreatorClasses.ROOT)));
       S2PLTestSupport.assertStillWaiting(conflicting);
 
-      // t3 changes another attribute of ROOT: compatible
+      // t3 changes another attribute of ROOT: compatible with t1
       EChange<EObject> otherAttribute = CommonCreatorClasses.E_CHANGE_FACTORY
-          .createReplaceSingleAttributeChange((EObject) CommonCreatorClasses.ROOT,
+          .createReplaceSingleAttributeChange(CommonCreatorClasses.ROOT,
               CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE_2, 0, 1);
       S2PLTestSupport.assertCompletes(
           support.acquireInBackground(t3, MODEL_LEVEL_ONLY.locksFor(otherAttribute)));
       support.awaitWaiting(t2);
 
-      manager.endTransaction(t1, true);
+      manager.commit(t1);
       S2PLTestSupport.assertCompletes(conflicting);
     } finally {
       executor.shutdownNow();
@@ -1097,7 +1088,7 @@ public class LockingTest {
   /** Reading all instances of a class conflicts with writing one of them. */
   @Test
   void testMetamodelLevelReadOfAllInstancesConflictsWithModelLevelWrite() throws Exception {
-    var manager = new S2PLLockManager<EObject>();
+    var manager = new S2PLLockManager();
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
     var t2 = support.newTransaction();
@@ -1109,7 +1100,7 @@ public class LockingTest {
     var readAllRoots = MetamodelLevelLock.<EObject>onClass(
         AllElementTypesPackage.eINSTANCE.getRoot(), LockMode.SHARED);
     assertEquals(Set.of(t1), manager.testLock(readAllRoots, t2).orElseThrow());
-    manager.endTransaction(t1, true);
+    manager.commit(t1);
     // two readers of all roots do not conflict
     assertTrue(manager.testLock(readAllRoots, t2).isEmpty());
     assertTrue(manager.testLock(readAllRoots, t3).isEmpty());

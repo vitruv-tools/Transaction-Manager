@@ -20,10 +20,10 @@ import tools.vitruv.transactions.management.locking.S2PLLockManager;
 final class S2PLTestSupport {
   static final long TIMEOUT_SECONDS = 10;
 
-  private final S2PLLockManager<EObject> lockManager;
+  private final S2PLLockManager lockManager;
   private final ExecutorService executor;
 
-  S2PLTestSupport(S2PLLockManager<EObject> lockManager, ExecutorService executor) {
+  S2PLTestSupport(S2PLLockManager lockManager, ExecutorService executor) {
     this.lockManager = lockManager;
     this.executor = executor;
   }

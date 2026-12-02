@@ -23,7 +23,7 @@ import tools.vitruv.transactions.management.locking.deadlock.VictimSelectionStra
  * transaction to abort ({@link DeadlockVictimException}).
  *
  * <p>The locks of a change come from a {@link LockComputer}, by default instance locks only
- * ({@link ModelLevelLockProvider}); with a {@link MetamodelLevelLockComputer} also the
+ * ({@link ModelLevelLockComputer}); with a {@link MetamodelLevelLockComputer} also the
  * metamodel-level locks of what propagating the change may access.
 
  */
@@ -53,6 +53,11 @@ public class S2PLLockManager extends LockManager<EObject> {
   @Override
   protected void admitted(TransactionState<EObject> transactionState) {
     deadlockDetector.admit(transactionState);
+  }
+
+  @Override
+  public List<Lock<EObject>> computeNextLocksFor(TransactionState<EObject> transactionState) {
+    return lockComputer.locksFor(transactionState.getNextOperationForExecution());
   }
 
   /**
@@ -89,13 +94,13 @@ public class S2PLLockManager extends LockManager<EObject> {
   public synchronized void acquireLocks(TransactionState<EObject> transactionState,
                                         Collection<? extends Lock<EObject>> locks)
       throws DeadlockVictimException, InterruptedException {
-    var data = lockingData(transactionState);
+    var data = getLockingData(transactionState);
     checkArgument(!data.isUnlocking(),
         "Transaction has started to unlock; it must not acquire further locks!");
-    var pending = new ArrayList<Lock<E>>(locks);
+    var pending = new ArrayList<Lock<EObject>>(locks);
     while (true) {
       deadlockDetector.throwIfVictim(transactionState);
-      var blockers = new HashSet<TransactionState<E>>();
+      var blockers = new HashSet<TransactionState<EObject>>();
       for (var iterator = pending.iterator(); iterator.hasNext(); ) {
         var blocking = testLock(iterator.next(), transactionState);
         if (blocking.isPresent()) {
@@ -122,8 +127,8 @@ public class S2PLLockManager extends LockManager<EObject> {
    * @param transactionState - {@link TransactionState}
    * @return {@link Set}, empty if it does not wait or is not active
    */
-  public synchronized Set<TransactionState<EObject>> getWaitsFor
-      (TransactionState<EObject> transactionState) {
+  public synchronized Set<TransactionState<EObject>> getWaitsFor(
+      TransactionState<EObject> transactionState) {
     return deadlockDetector.waitsFor(transactionState);
   }
 
@@ -139,19 +144,33 @@ public class S2PLLockManager extends LockManager<EObject> {
   }
 
   /**
-   * Ends {@code transactionState} after it committed or after its changes were undone (abort,
-   * e.g. as deadlock victim). Releases all its locks, removes it from the lock manager and wakes
-   * waiting transactions. The status of the {@link TransactionState} is left to the caller.
+   * Commits {@code transactionState}: releases all its locks, removes it from the lock manager
+   * and forgets its age, see {@link #end}.
    *
    * @param transactionState - {@link TransactionState}
-   * @param committed - false if the transaction was aborted and will be resubmitted; it then keeps
-   *                  its age for victim selection (see {@link #cancelTransaction} otherwise)
    * @return the transactions that waited for {@code transactionState} only
    */
-  public synchronized Collection<TransactionState<EObject>> endTransaction(
-      TransactionState<EObject> transactionState, boolean committed) throws InterruptedException {
-    return end(transactionState, !committed);
+  @Override
+  public synchronized Collection<TransactionState<EObject>> commit(
+      TransactionState<EObject> transactionState) {
+    return end(transactionState, false);
   }
+
+  /**
+   * Aborts {@code transactionState} after its changes were undone, e.g. as deadlock victim:
+   * releases all its locks and removes it from the lock manager. It keeps its age for victim
+   * selection, as it will be resubmitted, see {@link #end}. Use {@link #cancel} if
+   * it will not be resubmitted.
+   *
+   * @param transactionState - {@link TransactionState}
+   * @return the transactions that waited for {@code transactionState} only
+   */
+  @Override
+  public synchronized Collection<TransactionState<EObject>> abort(
+      TransactionState<EObject> transactionState) {
+    return end(transactionState, true);
+  }
+
 
   /**
    * Ends an aborted {@code transactionState} that will not be resubmitted: like
@@ -161,9 +180,25 @@ public class S2PLLockManager extends LockManager<EObject> {
    * @param transactionState - {@link TransactionState}
    * @return the transactions that waited for {@code transactionState} only
    */
-  public synchronized Collection<TransactionState<EObject>> cancelTransaction(
+  public synchronized Collection<TransactionState<EObject>> cancel(
       TransactionState<EObject> transactionState) throws InterruptedException {
     return end(transactionState, false);
+  }
+
+  /**
+   * Ends {@code transactionState} after it committed or after its changes were undone (abort,
+   * e.g. as deadlock victim). Releases all its locks, removes it from the lock manager and wakes
+   * waiting transactions. The status of the {@link TransactionState} is left to the caller.
+   *
+   * @param transactionState - {@link TransactionState}
+   * @param committed - false if the transaction was aborted and will be resubmitted; it then keeps
+   *                  its age for victim selection (see {@link #cancel} otherwise)
+   * @return the transactions that waited for {@code transactionState} only
+   */
+  public synchronized Collection<TransactionState<EObject>> endTransaction(
+      TransactionState<EObject> transactionState, boolean committed)
+      throws InterruptedException {
+    return end(transactionState, !committed);
   }
 
   /**
@@ -177,8 +212,8 @@ public class S2PLLockManager extends LockManager<EObject> {
     return deadlockDetector.knows(transactionState);
   }
 
-  private Collection<TransactionState<EObject>> end(TransactionState<EObject> transactionState,
-      boolean mayBeResubmitted) throws InterruptedException {
+  private synchronized Collection<TransactionState<EObject>>
+      end(TransactionState<EObject> transactionState, boolean mayBeResubmitted) {
     checkArgument(isActive(transactionState), "Transaction is not currently active!");
     releaseAllLocks(transactionState, true);
     deadlockDetector.end(transactionState, mayBeResubmitted);

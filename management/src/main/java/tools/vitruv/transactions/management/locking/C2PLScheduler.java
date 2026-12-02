@@ -15,7 +15,7 @@ import tools.vitruv.transactions.management.scheduling.AbstractScheduler;
  * Currently, this is "ensured" by checking the absence of consistency preservation rules in
  * the environment.
  */
-public class C2PLScheduler extends AbstractScheduler<EObject, C2PLThread> {
+public class C2PLScheduler extends AbstractScheduler<C2PLThread> {
 
   /**
    * Creates a new {@link C2PLScheduler} that does not perform consistency checks.
@@ -44,7 +44,8 @@ public class C2PLScheduler extends AbstractScheduler<EObject, C2PLThread> {
 
   @Override
   protected C2PLThread createNewExecutorThread(TransactionState<EObject> newTransaction) {
-    return new C2PLThread(newTransaction, observers, multiModelEnvironment, lockManager,
+    return new C2PLThread(newTransaction, observers, multiModelEnvironment,
+        (C2PLLockManager) lockManager,
         constraintsFile, consistencyCheckingLock);
   }
 }

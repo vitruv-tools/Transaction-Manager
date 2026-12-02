@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Getter;
 import lombok.Setter;
 import tools.vitruv.transactions.management.TransactionState;
 
@@ -27,6 +28,7 @@ public class TransactionLockingData<E> {
   /**
    * Set of locks the transaction currently holds.
    */
+  @Getter
   private final Set<Lock<E>> heldLocks = new HashSet<>();
   /**
    * Other transactions that currently block this transaction.

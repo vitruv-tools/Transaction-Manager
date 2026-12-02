@@ -51,7 +51,7 @@ public final class MetamodelLevelLockComputer implements LockComputer {
     Map<Lock<EObject>, LockMode> merged = new LinkedHashMap<>();
     for (Lock<EObject> lock : modelLevelLocks) {
       add(merged, lock);
-      LockMode intention = lock.getMode().intention();
+      LockMode intention = lock.getMode().toIntentionalMode();
       EObject element = lock.getRoot();
       if (element != null) {
         add(merged, MetamodelLevelLock.onClass(element.eClass(), intention));
@@ -73,7 +73,8 @@ public final class MetamodelLevelLockComputer implements LockComputer {
           case METAMODEL -> null;
         };
         if (metamodel != null) {
-          add(merged, MetamodelLevelLock.onMetamodel(metamodel, lock.getMode().intention()));
+          add(merged, MetamodelLevelLock.onMetamodel(metamodel,
+              lock.getMode().toIntentionalMode()));
         }
       }
     }
