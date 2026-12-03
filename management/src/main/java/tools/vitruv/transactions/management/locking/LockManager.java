@@ -103,8 +103,7 @@ public abstract class LockManager<E> {
    */
   public synchronized Optional<Set<TransactionState<E>>> testLock(Lock<E> lockToAcquire,
                                                      TransactionState<E> transactionState) {
-    var transactionStateData = transactionData.get(transactionState);
-    checkArgument(transactionStateData != null, "Transaction is not currently active!");
+    var transactionStateData = getLockingData(transactionState);
     var data = lockData.get(lockToAcquire);
 
     // If no other transaction holds the lock, the request succeeds.
@@ -142,8 +141,7 @@ public abstract class LockManager<E> {
   public synchronized void releaseLock(Lock<E> lock, TransactionState<E> lockHolder,
                                        boolean shrinking) {
     // Transaction must be registered
-    TransactionLockingData<E> data = transactionData.get(lockHolder);
-    checkArgument(data != null, "Transaction is not currently active!");
+    TransactionLockingData<E> data = getLockingData(lockHolder);
     var locks = data.getHeldLocks();
     checkArgument(locks.contains(lock), "Transaction does not hold the lock!");
 

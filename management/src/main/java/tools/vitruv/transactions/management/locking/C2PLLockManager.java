@@ -33,8 +33,7 @@ public class C2PLLockManager extends LockManager<EObject> {
    */
   public synchronized Optional<Set<TransactionState<EObject>>> acquireLocksForNextOperation(
       TransactionState<EObject> transactionState,
-      boolean backoff)
-      throws InterruptedException {
+      boolean backoff) {
     var data = getLockingData(transactionState);
     checkArgument(!data.isUnlocking(),
         "Transaction has started to unlock; it must not acquire further locks!");

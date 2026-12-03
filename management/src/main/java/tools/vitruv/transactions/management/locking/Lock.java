@@ -12,12 +12,12 @@ import org.eclipse.emf.ecore.EObject;
  * The lock mode is not to be considered for determining the key.
  */
 @EqualsAndHashCode()
-public abstract class Lock<Element> {
+public abstract class Lock<E> {
   /**
    * The root of the lock.
    */
   @Getter
-  protected final Element root;
+  protected final E root;
   /**
    * The lock mode, how the lock should be treated.
    * Not relevant for computing keys!
@@ -32,7 +32,7 @@ public abstract class Lock<Element> {
    * @param root - Element
    * @param mode - {@link LockMode}
    */
-  protected Lock(Element root, LockMode mode) {
+  protected Lock(E root, LockMode mode) {
     this.root = root;
     this.mode = mode;
   }
@@ -43,5 +43,5 @@ public abstract class Lock<Element> {
    * @param newMode - {@link LockMode}
    * @return new {@link Lock}
    */
-  public abstract Lock<Element> convert(LockMode newMode);
+  public abstract Lock<E> convert(LockMode newMode);
 }

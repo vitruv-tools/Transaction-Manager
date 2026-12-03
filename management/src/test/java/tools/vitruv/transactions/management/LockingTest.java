@@ -53,7 +53,6 @@ import tools.vitruv.transactions.management.locking.TransactionLockingData;
  */
 public class LockingTest {
 
-  private static final Random random = new Random();
   private C2PLLockManager lockManager;
 
   @BeforeEach
@@ -696,13 +695,6 @@ public class LockingTest {
 
     @Override
     public void run()  {
-      try {
-        var waitInMs = random.nextInt(50);
-        sleep(waitInMs);
-      } catch (InterruptedException ignored) {
-        return;
-      }
-
       var attributeChange = CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
               CommonCreatorClasses.ROOT
       );

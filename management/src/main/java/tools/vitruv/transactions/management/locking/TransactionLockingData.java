@@ -37,8 +37,8 @@ public class TransactionLockingData<E> {
 
   /**
    * Adds {@code lock} to the {@link TransactionLockingData#heldLocks}.
-   * If the transaction already holds the lock in another mode, the entry is replaced, so that
-   * {@link #getHeldLocks()} shows the current mode.
+   * If the transaction already holds the lock in another mode, the entry is replaced,
+   * so that {@link #getHeldLocks()} shows the current mode.
    *
    * @param lock - {@link Lock}
    */
@@ -56,7 +56,7 @@ public class TransactionLockingData<E> {
    * or must not execute otherwise. We emulate such behavior by having a non-shrinking unregister
    * in case the transaction is blocked.
    *
-   * <p>Crucially, after a shrinking/unlocking unregister, non-shrinking unregisters are not permitted.
+   * <p>Crucially, after a shrinking/unlocking unregister, non-shrinking unregisters are forbidden.
    *
    * @param lock - {@link Lock}
    * @param shrinking - boolean
@@ -79,9 +79,9 @@ public class TransactionLockingData<E> {
   }
 
   /**
-   * Says that this transaction waits on the set of {@code otherTransactions}
+   * Says that this transaction waits on the set of {@code otherTransactions}.
    *
-   * Under strict 2PL, a transaction waits for
+   * <p>Under strict 2PL, a transaction waits for
    * exactly one lock request at a time, so earlier wait-for edges are obsolete.
    *
    * @param otherTransactions - {@link Collection}

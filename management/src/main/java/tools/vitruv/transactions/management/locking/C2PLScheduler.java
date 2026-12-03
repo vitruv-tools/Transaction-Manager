@@ -1,6 +1,7 @@
 package tools.vitruv.transactions.management.locking;
 
 import java.nio.file.Path;
+import java.util.LinkedList;
 import java.util.Optional;
 import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.framework.vsum.VirtualModel;
@@ -44,7 +45,7 @@ public class C2PLScheduler extends AbstractScheduler<C2PLThread> {
 
   @Override
   protected C2PLThread createNewExecutorThread(TransactionState<EObject> newTransaction) {
-    return new C2PLThread(newTransaction, observers, multiModelEnvironment,
+    return new C2PLThread(newTransaction, new LinkedList<>(observers), multiModelEnvironment,
         (C2PLLockManager) lockManager,
         constraintsFile, consistencyCheckingLock);
   }

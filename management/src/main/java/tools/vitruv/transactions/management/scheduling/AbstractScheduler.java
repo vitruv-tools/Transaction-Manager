@@ -181,7 +181,8 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
       try {
         result = finishedThreadQueue.take();
       } catch (InterruptedException e) {
-        throw new RuntimeException(e);
+        Thread.currentThread().interrupt();
+        continue;
       }
 
       // Finished transactions -> disregard them
@@ -224,7 +225,8 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
             || result.status() == TransactionStatus.BLOCKED);
         this.finishedThreadQueue.put(result);
       } catch (InterruptedException ie) {
-
+        LOGGER.error("Interrupt occurred while marking a following transaction as finished");
+        Thread.currentThread().interrupt();
       } catch (Exception e) {
         throw new CompletionException(e);
       }

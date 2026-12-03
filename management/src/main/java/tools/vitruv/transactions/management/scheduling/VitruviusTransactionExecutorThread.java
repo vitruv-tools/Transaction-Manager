@@ -6,9 +6,9 @@ import static tools.vitruv.change.atomic.command.internal.ChangeCommandUtil.alre
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.change.atomic.EChange;
@@ -22,9 +22,9 @@ import tools.vitruv.change.atomic.resolve.AtomicEChangeResolverHelper;
 import tools.vitruv.change.atomic.uuid.AtomicEChangeUuidResolver;
 import tools.vitruv.change.atomic.uuid.Uuid;
 import tools.vitruv.change.atomic.uuid.UuidResolver;
+import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.multimodelocl.pipeline.BatchValidationResult;
 import tools.vitruv.multimodelocl.pipeline.MultiModelOCLInterface;
-import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.InverseEChangeComputer;
 import tools.vitruv.transactions.management.TransactionState;
 
@@ -89,7 +89,7 @@ public abstract class VitruviusTransactionExecutorThread
    */
   protected VitruviusTransactionExecutorThread(
       TransactionState<EObject> transactionState,
-      ConcurrentLinkedDeque<SchedulingEventObserver<EObject>> observers,
+      List<SchedulingEventObserver<EObject>> observers,
       InternalVirtualModel multiModelEnvironment,
       Optional<Path> constraintsFile,
       ReentrantReadWriteLock constraintCheckingLock) {
@@ -149,24 +149,38 @@ public abstract class VitruviusTransactionExecutorThread
       hasHadEffect.put(eChange, hasEffect(eChange));
       var unresolvedChange = assignUuidToEChange(eChange);
       ApplyEChangeSwitch.applyEChange(eChange, true);
-      updateEObjectToUUIDMapping(eChange, unresolvedChange);
+      updateEObjectToUuidMapping(eChange, unresolvedChange);
       return unresolvedChange;
-    }
-    finally {
+    } finally {
       // Regardless of outcome, release the "read" lock
       constraintCheckingLock.readLock().unlock();
     }
   }
 
-  protected void updateEObjectToUUIDMapping(EChange<EObject> resolvedChange, EChange<Uuid> unresolvedChange) {
+  /**
+   * Maintains the {@link EObject} to {@link Uuid} mapping for applied {@link EChange}s.
+   *
+   * <p>For {@link CreateEObject} changes, we register the EObject under its new Uuid,
+   * for {@link DeleteEObject} changes, we forget the mapping.
+   *
+   * @param resolvedChange {@link EChange}
+   * @param unresolvedChange {@link EChange}
+   */
+  protected void updateEObjectToUuidMapping(
+      EChange<EObject> resolvedChange,
+      EChange<Uuid> unresolvedChange) {
     var uuidResolver = this.baseUuidResolver;
     if (resolvedChange instanceof CreateEObject<EObject> createResolved
         && unresolvedChange instanceof CreateEObject<Uuid> createUnresolved) {
-      uuidResolver.registerEObject(createUnresolved.getAffectedElement(), createResolved.getAffectedElement());
+      uuidResolver.registerEObject(
+          createUnresolved.getAffectedElement(),
+          createResolved.getAffectedElement());
     }
     if (resolvedChange instanceof DeleteEObject<EObject> deleteResolved
         && unresolvedChange instanceof DeleteEObject<Uuid> deleteUnresolved) {
-      uuidResolver.unregisterEObject(deleteUnresolved.getAffectedElement(), deleteResolved.getAffectedElement());
+      uuidResolver.unregisterEObject(
+          deleteUnresolved.getAffectedElement(),
+          deleteResolved.getAffectedElement());
     }
   }
 
@@ -186,11 +200,10 @@ public abstract class VitruviusTransactionExecutorThread
       var unresolvedInverseChange = assignUuidToEChange(eChangeInverse);
       if (Boolean.TRUE.equals(hasHadEffect.get(eChangeToInvert))) {
         ApplyEChangeSwitch.applyEChange(eChangeToInvert, true);
-        updateEObjectToUUIDMapping(eChangeInverse, unresolvedInverseChange);
+        updateEObjectToUuidMapping(eChangeInverse, unresolvedInverseChange);
       }
       return unresolvedInverseChange;
-    }
-    finally {
+    } finally {
       constraintCheckingLock.readLock().unlock();
     }
   }

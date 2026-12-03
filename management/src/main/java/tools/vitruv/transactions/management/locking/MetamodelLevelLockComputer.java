@@ -1,9 +1,5 @@
 package tools.vitruv.transactions.management.locking;
 
-import static tools.vitruv.transactions.management.locking.MetamodelLevelLock.Kind.CLASS;
-import static tools.vitruv.transactions.management.locking.MetamodelLevelLock.Kind.FEATURE;
-import static tools.vitruv.transactions.management.locking.MetamodelLevelLock.Kind.METAMODEL;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,7 +65,8 @@ public final class MetamodelLevelLockComputer implements LockComputer {
       if (lock instanceof MetamodelLevelLock<EObject> metamodelLevelLock) {
         var metamodel = switch (metamodelLevelLock.getKind()) {
           case CLASS -> ((org.eclipse.emf.ecore.EClass) metamodelLevelLock.getNode()).getEPackage();
-          case FEATURE -> ((EStructuralFeature) metamodelLevelLock.getNode()).getEContainingClass().getEPackage();
+          case FEATURE -> ((EStructuralFeature) metamodelLevelLock.getNode())
+              .getEContainingClass().getEPackage();
           case METAMODEL -> null;
         };
         if (metamodel != null) {

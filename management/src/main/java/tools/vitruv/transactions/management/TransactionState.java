@@ -33,12 +33,12 @@ public class TransactionState<E> {
    * i.e. through locking.
    */
   @EqualsAndHashCode.Exclude
-  private final transient ListIterator<EChange<E>> operationToTestPointer;
+  private final ListIterator<EChange<E>> operationToTestPointer;
   /**
    * Operation that we are currently peeking for executability.
    */
   @EqualsAndHashCode.Exclude
-  private transient EChange<E> peeking = null;
+  private EChange<E> peeking = null;
   /**
    * Current index of the {@link TransactionState#operationToTestPointer}.
    */
@@ -50,7 +50,7 @@ public class TransactionState<E> {
    * Pointer to the next operations that we want to execute.
    */
   @EqualsAndHashCode.Exclude
-  private transient final ListIterator<EChange<E>> operationToExecutePointer;
+  private final ListIterator<EChange<E>> operationToExecutePointer;
   /**
    * Current index of the {@link TransactionState#operationToExecutePointer}.
    */
@@ -221,7 +221,8 @@ public class TransactionState<E> {
    */
   public synchronized boolean goToPreviousOperationForExecutionCheck() {
     checkState(status == TransactionStatus.BLOCKED,
-        "Can not go back to previous operation for non-blocking transactions, transaction is " + status);
+        "Can not go back to previous operation for non-blocking transactions, transaction is %s",
+        status);
     var hasPrevious = operationToTestPointer.hasPrevious();
     if (hasPrevious) {
       peeking = operationToTestPointer.previous();
