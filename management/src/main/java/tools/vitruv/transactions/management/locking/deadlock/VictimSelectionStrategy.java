@@ -1,14 +1,18 @@
 package tools.vitruv.transactions.management.locking.deadlock;
 
-import java.util.Comparator;
 import java.util.List;
-import java.util.function.ToLongFunction;
 import tools.vitruv.transactions.management.TransactionState;
 
 /**
  * Chooses which transaction of a deadlock (a cycle in the wait-for graph) is aborted.
  *
- * @param <E> - The Element type.
+ * <p>A strategy decides on whatever it knows: the cycle, the {@link TransactionState}s in it, or
+ * state it keeps itself. For the latter, the {@link DeadlockDetector} notifies it when
+ * transactions are admitted and ended, see {@link #onSubmit(TransactionState)} and
+ * {@link #onEnd(TransactionState, boolean)}. A strategy that keeps state belongs to one detector,
+ * so create a new one for each lock manager.
+ *
+ * @param <E> The Element type.
  */
 @FunctionalInterface
 public interface VictimSelectionStrategy<E> {
@@ -16,33 +20,51 @@ public interface VictimSelectionStrategy<E> {
    * Chooses the victim among the transactions of {@code cycle}.
    *
    * @param cycle - the wait-for cycle, starting with the transaction whose request closed it
-   * @param age - the age of a transaction by its first admission (lower = older); it survives
-   *            aborts, as a resubmitted transaction equals its predecessor
    * @return a transaction of {@code cycle}
    */
-  TransactionState<E> chooseVictim(List<TransactionState<E>> cycle,
-      ToLongFunction<TransactionState<E>> age);
+  TransactionState<E> chooseVictim(List<TransactionState<E>> cycle);
 
   /**
-   * Youngest dies: the transaction admitted last is aborted, so the least work is lost, and a
-   * restarted victim, which keeps its age, eventually is the oldest and is not chosen again (no
-   * starvation).
+   * Called when a transaction is submitted, also when an aborted one is resubmitted.
+   * Does nothing by default.
    *
-   * @param <E> - The Element type.
-   * @return {@link VictimSelectionStrategy}
+   * @param transaction - {@link TransactionState}
    */
-  static <E> VictimSelectionStrategy<E> youngestDies() {
-    return (cycle, age) -> cycle.stream().max(Comparator.comparingLong(age)).orElseThrow();
+  default void onSubmit(TransactionState<E> transaction) {
+    // stateless strategies need nothing
   }
 
   /**
-   * Requester dies: the transaction whose lock request closed the cycle is aborted. Needs no ages,
-   * but a transaction may be chosen again and again.
+   * Called when a transaction ends by commit or abort. Does nothing by default.
+   *
+   * @param transaction - {@link TransactionState}
+   * @param mayBeResubmitted - false if it committed or is cancelled, i.e. will not return;
+   *                         true if it was aborted and may be resubmitted
+   */
+  default void onEnd(TransactionState<E> transaction, boolean mayBeResubmitted) {
+    // stateless strategies need nothing
+  }
+
+  /**
+   * Youngest dies: the transaction admitted last is aborted, so the least work is lost, and a
+   * restarted victim, which keeps its place in the admission order, eventually is the oldest and
+   * is not chosen again (no starvation). Keeps state, so it is not shared between lock managers.
    *
    * @param <E> - The Element type.
-   * @return {@link VictimSelectionStrategy}
+   * @return a new {@link YoungestDiesStrategy}
+   */
+  static <E> VictimSelectionStrategy<E> youngestDies() {
+    return new YoungestDiesStrategy<>();
+  }
+
+  /**
+   * Requester dies: the transaction whose lock request closed the cycle is aborted. Needs no
+   * further information, but a transaction may be chosen again and again.
+   *
+   * @param <E> - The Element type.
+   * @return a new {@link RequesterDiesStrategy}
    */
   static <E> VictimSelectionStrategy<E> requesterDies() {
-    return (cycle, age) -> cycle.get(0);
+    return new RequesterDiesStrategy<>();
   }
 }
