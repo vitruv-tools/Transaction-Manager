@@ -1,6 +1,8 @@
 package tools.vitruv.transactions.management.locking;
 
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 
 /**
@@ -11,10 +13,10 @@ public class ElementLock<Element> extends Lock<Element> {
   /**
    * Creates a new ElementLock on {@code root}.
    *
-   * @param root - {@link EObject}
+   * @param root - {@link Element}
    * @param mode - {@link LockMode}
    */
-  public ElementLock(Element root, LockMode mode) {
+  public ElementLock(Element root,  LockMode mode) {
     super(root, mode);
   }
 

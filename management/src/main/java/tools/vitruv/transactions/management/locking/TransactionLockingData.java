@@ -3,13 +3,12 @@ package tools.vitruv.transactions.management.locking;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.locks.AbstractQueuedLongSynchronizer;
-import java.util.concurrent.locks.AbstractQueuedSynchronizer;
-import java.util.concurrent.locks.Condition;
 import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Getter;
 import lombok.Setter;
 import tools.vitruv.transactions.management.TransactionState;
 
@@ -29,6 +28,7 @@ public class TransactionLockingData<E> {
   /**
    * Set of locks the transaction currently holds.
    */
+  @Getter
   private final Set<Lock<E>> heldLocks = new HashSet<>();
   /**
    * Other transactions that currently block this transaction.
@@ -37,11 +37,14 @@ public class TransactionLockingData<E> {
 
   /**
    * Adds {@code lock} to the {@link TransactionLockingData#heldLocks}.
+   * If the transaction already holds the lock in another mode, the entry is replaced, so that
+   * {@link #getHeldLocks()} shows the current mode.
    *
    * @param lock - {@link Lock}
    */
   synchronized void registerLock(Lock<E> lock) {
     checkState(!unlocking, "Transaction must not acquire further locks when unlocking!");
+    heldLocks.remove(lock);
     heldLocks.add(lock);
   }
 
@@ -67,12 +70,34 @@ public class TransactionLockingData<E> {
   }
 
   /**
-   * Says that this transaction waits on {@code otherTransactions}.
+   * Says that this transaction also waits on {@code otherTransaction}.
    *
    * @param otherTransaction - {@link Set}
    */
   public synchronized boolean blockOn(TransactionState<E> otherTransaction) {
     return waitsFor.add(otherTransaction);
+  }
+
+  /**
+   * Says that this transaction waits on the set of {@code otherTransactions}
+   *
+   * Under strict 2PL, a transaction waits for
+   * exactly one lock request at a time, so earlier wait-for edges are obsolete.
+   *
+   * @param otherTransactions - {@link Collection}
+   */
+  public synchronized boolean blockOn(Collection<TransactionState<E>> otherTransactions) {
+    waitsFor.clear();
+    return waitsFor.addAll(otherTransactions);
+  }
+
+  /**
+   * Returns a copy of the transactions this transaction currently waits for.
+   *
+   * @return {@link Set}
+   */
+  synchronized Set<TransactionState<E>> waitsForSnapshot() {
+    return Set.copyOf(waitsFor);
   }
 
   /**

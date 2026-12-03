@@ -8,7 +8,6 @@ import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingDeque;
@@ -19,11 +18,13 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import lombok.Getter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.change.composite.description.VitruviusChange;
 import tools.vitruv.framework.vsum.VirtualModel;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
+import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.C2PLThread;
 import tools.vitruv.transactions.management.locking.LockManager;
 
@@ -34,11 +35,10 @@ import tools.vitruv.transactions.management.locking.LockManager;
  * <p>Subclasses of {@link AbstractScheduler} must implement {@code createNewExecutorThread}
  * in order to control how access to the multi-model environment happens.
  *
- * @param <E> Type of model elements that the MME manages.
  * @param <T> Type of transaction executor threads.
  */
-public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E>>
-    implements Scheduler<E, T> {
+public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObject>>
+    implements Scheduler<EObject> {
   /**
    * Global logger instance.
    */
@@ -81,12 +81,12 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
    * A double-ended queue that holds finished results of {@link TransactionExecutorThread}s
    * in order to restart/finish blocked threads.
    */
-  protected final BlockingDeque<TransactionExecutorThread.Result<E>> finishedThreadQueue
+  protected final BlockingDeque<TransactionExecutorThread.Result<EObject>> finishedThreadQueue
       = new LinkedBlockingDeque<>();
   /**
    * Lock manager used to determine if lock requests can be granted.
    */
-  protected final LockManager<E> lockManager = new LockManager<>();
+  protected final LockManager<EObject> lockManager = new C2PLLockManager();
   /**
    * An additional lock to use for checking consistency upon commit.
    */
@@ -100,7 +100,7 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
   /**
    * Observers for scheduling events.
    */
-  protected final ConcurrentLinkedDeque<SchedulingEventObserver<E>> observers
+  protected final ConcurrentLinkedDeque<SchedulingEventObserver<EObject>> observers
       = new ConcurrentLinkedDeque<>();
 
   /**
@@ -108,9 +108,12 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
    *
    * @param multiModelEnvironment {@link VirtualModel}
    * @param maximumConcurrentNumberOfThreads int
+   * @param constraintsFile {@link Optional} of {@link Path}
    */
-  protected AbstractScheduler(InternalVirtualModel multiModelEnvironment,
-                              int maximumConcurrentNumberOfThreads, Optional<Path> constraintsFile) {
+  protected AbstractScheduler(
+      InternalVirtualModel multiModelEnvironment,
+      int maximumConcurrentNumberOfThreads,
+      Optional<Path> constraintsFile) {
     this.multiModelEnvironment = multiModelEnvironment;
     this.maximumConcurrentNumberOfThreads = maximumConcurrentNumberOfThreads;
     transactionThreadService = Executors.newFixedThreadPool(maximumConcurrentNumberOfThreads);
@@ -124,15 +127,15 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
    * @param newTransaction {@link TransactionState}
    * @return T
    */
-  protected abstract T createNewExecutorThread(TransactionState<E> newTransaction);
+  protected abstract T createNewExecutorThread(TransactionState<EObject> newTransaction);
 
   @Override
-  public void addListener(SchedulingEventObserver<E> observer) {
+  public void addListener(SchedulingEventObserver<EObject> observer) {
     observers.add(observer);
   }
 
   @Override
-  public void removeListener(SchedulingEventObserver<E> observer) {
+  public void removeListener(SchedulingEventObserver<EObject> observer) {
     observers.remove(observer);
   }
 
@@ -147,7 +150,7 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
    *     has been called
    */
   @Override
-  public synchronized TransactionState<E> admitTransaction(VitruviusChange<E> change) {
+  public synchronized TransactionState<EObject> admitTransaction(VitruviusChange<EObject> change) {
     checkState(!this.finishExecution.get(),
         "Scheduler is shutting down and not accepting further changes!");
 
@@ -174,7 +177,7 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
     // Until all tasks have completed:
     while (!submittedTasksCounter.compareAndSet(0, 0)) {
       // Retrieve next result
-      TransactionExecutorThread.Result<E> result;
+      TransactionExecutorThread.Result<EObject> result;
       try {
         result = finishedThreadQueue.take();
       } catch (InterruptedException e) {
@@ -199,6 +202,7 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
       return transactionThreadService.awaitTermination(AbstractScheduler.SHUTDOWN_TIMEOUT,
           TimeUnit.MICROSECONDS);
     } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
       return false;
     }
   }
@@ -219,6 +223,8 @@ public abstract class AbstractScheduler<E, T extends TransactionExecutorThread<E
             || result.status() == TransactionStatus.COMMITED
             || result.status() == TransactionStatus.BLOCKED);
         this.finishedThreadQueue.put(result);
+      } catch (InterruptedException ie) {
+
       } catch (Exception e) {
         throw new CompletionException(e);
       }

@@ -12,15 +12,15 @@ import tools.vitruv.change.composite.description.VitruviusChange;
  * {@link TransactionState}s describe the execution state of a {@link VitruviusChange}
  * in a transactional context.
  *
- * @param <Element> Element type that is modified through operations.
+ * @param <E> Element type that is modified through operations.
  */
 @EqualsAndHashCode()
-public class TransactionState<Element> {
+public class TransactionState<E> {
   /**
    * The underlying change that is executed.
    */
   @Getter
-  private final VitruviusChange<Element> underlyingChange;
+  private final VitruviusChange<E> underlyingChange;
   /**
    * Execution status of this transaction.
    */
@@ -33,12 +33,12 @@ public class TransactionState<Element> {
    * i.e. through locking.
    */
   @EqualsAndHashCode.Exclude
-  private final transient ListIterator<EChange<Element>> operationToTestPointer;
+  private final transient ListIterator<EChange<E>> operationToTestPointer;
   /**
    * Operation that we are currently peeking for executability.
    */
   @EqualsAndHashCode.Exclude
-  private transient EChange<Element> peeking = null;
+  private transient EChange<E> peeking = null;
   /**
    * Current index of the {@link TransactionState#operationToTestPointer}.
    */
@@ -50,7 +50,7 @@ public class TransactionState<Element> {
    * Pointer to the next operations that we want to execute.
    */
   @EqualsAndHashCode.Exclude
-  private transient final ListIterator<EChange<Element>> operationToExecutePointer;
+  private transient final ListIterator<EChange<E>> operationToExecutePointer;
   /**
    * Current index of the {@link TransactionState#operationToExecutePointer}.
    */
@@ -63,7 +63,7 @@ public class TransactionState<Element> {
    *
    * @param underlyingChange - {@link VitruviusChange}
    */
-  public TransactionState(VitruviusChange<Element> underlyingChange) {
+  public TransactionState(VitruviusChange<E> underlyingChange) {
     checkState(underlyingChange.containsConcreteChange(),
         "Transactions can only be created for non-empty VitruviusChanges!");
     this.underlyingChange = underlyingChange;
@@ -137,7 +137,7 @@ public class TransactionState<Element> {
    *
    * @return {@link EChange}
    */
-  public synchronized EChange<Element> peekNextOperationForExecutionChecking() {
+  public synchronized EChange<E> peekNextOperationForExecutionChecking() {
     checkState(wantsToAcquireLocks(), "This transaction has no operation to acquire locks for!");
     checkState(status == TransactionStatus.RUNNING || status == TransactionStatus.BLOCKED,
         "Cannot peek further operations");
@@ -187,7 +187,7 @@ public class TransactionState<Element> {
    *
    * @return {@link EChange}
    */
-  public synchronized EChange<Element> getNextOperationForExecution() {
+  public synchronized EChange<E> getNextOperationForExecution() {
     checkState(status == TransactionStatus.RUNNING,
         "Can only execute operations of a running transaction!");
     checkState(hasExecutableOperations(),
@@ -202,7 +202,7 @@ public class TransactionState<Element> {
    *
    * @return {@link EChange}.
    */
-  public synchronized EChange<Element> getNextInverseOperation() {
+  public synchronized EChange<E> getNextInverseOperation() {
     checkState(status == TransactionStatus.ABORTING,
         "Can only invert operations when aborting a transaction!");
     checkState(hasOperationsToInvert(),

@@ -28,6 +28,7 @@ replay_pid*
 
 # IntelliJ
 .idea/
+*.iml
 
 # Maven
 target/
@@ -46,3 +47,7 @@ plugin.properties
 
 # Claude
 CLAUDE*.md
+
+# Vitruvius
+*._trace
+*/src-gen/mir/*
