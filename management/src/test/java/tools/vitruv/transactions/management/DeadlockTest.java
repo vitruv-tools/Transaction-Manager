@@ -200,9 +200,9 @@ class DeadlockTest {
     assertTrue(detector.waitFor(t2, Set.of(t3)).isEmpty());
     assertEquals(t3, detector.waitFor(t3, Set.of(t1)).orElseThrow(), "the youngest");
     assertEquals(List.of(t3, t1, t2), detector.findCycle(t3).orElseThrow());
-    assertThrows(DeadlockVictimException.class, () -> detector.throwIfVictim(t3));
+    assertThrows(DeadlockVictimException.class, () -> detector.raiseDeadlockExceptionFor(t3));
     assertTrue(detector.findCycle(t1).isEmpty(), "the victim's edges are gone");
     assertTrue(detector.waitFor(t1, Set.of()).isEmpty());
-    assertEquals(Set.of(), detector.waitsFor(t1));
+    assertEquals(Set.of(), detector.getWaitedFor(t1));
   }
 }

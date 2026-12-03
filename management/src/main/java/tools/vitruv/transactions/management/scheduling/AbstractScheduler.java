@@ -8,7 +8,6 @@ import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingDeque;
@@ -27,9 +26,7 @@ import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
 import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.C2PLThread;
-import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.LockManager;
-import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
 
 /**
  * An abstract scheduler that holds an {@link InternalVirtualModel}, and is able to create
@@ -41,7 +38,7 @@ import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolu
  * @param <T> Type of transaction executor threads.
  */
 public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObject>>
-    implements Scheduler<EObject, T> {
+    implements Scheduler<EObject> {
   /**
    * Global logger instance.
    */
@@ -205,6 +202,7 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
       return transactionThreadService.awaitTermination(AbstractScheduler.SHUTDOWN_TIMEOUT,
           TimeUnit.MICROSECONDS);
     } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
       return false;
     }
   }
@@ -225,6 +223,8 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
             || result.status() == TransactionStatus.COMMITED
             || result.status() == TransactionStatus.BLOCKED);
         this.finishedThreadQueue.put(result);
+      } catch (InterruptedException ie) {
+
       } catch (Exception e) {
         throw new CompletionException(e);
       }

@@ -11,31 +11,33 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import tools.vitruv.transactions.management.TransactionState;
+import tools.vitruv.transactions.management.locking.S2PLLockManager;
 
 /**
- * The data and decisions of deadlock handling for a lock manager: the wait-for graph (which
- * transaction waits for which others), the age of each transaction and the victims chosen by a
- * {@link VictimSelectionStrategy}.
+ * Handles deadlock detection and handing for a {@link S2PLLockManager}.
+ * Manages the wait-for graph (submit, abort, commit or cancel), detects cycles, and
+ * breaks them by aborting one involved transaction, chosen by a {@link VictimSelectionStrategy}.
  *
  * <p>Not thread-safe on its own: the lock manager calls it while holding its monitor.
  *
- * @param <E> - The Element type.
+ * @param <E> The Element type.
  */
 public class DeadlockDetector<E> {
+  /**
+   * The strategy that chooses a transaction in a cycle to abort.
+   */
   private final VictimSelectionStrategy<E> strategy;
   /**
    * Wait-for edges: the transactions each waiting transaction waits for.
    */
   private final Map<TransactionState<E>, Set<TransactionState<E>>> waitsFor = new HashMap<>();
   /**
-   * Age of each transaction (lower = older), by the order of first admission. Kept while a
-   * transaction may still be resubmitted (it equals its aborted predecessor), removed when it
-   * commits or is cancelled.
+   * The transactions that may still be resubmitted (a resubmitted one equals its aborted
+   * predecessor): admitted, and neither committed nor canceled.
    */
-  private final Map<TransactionState<E>, Long> admissionOrder = new HashMap<>();
-  private long nextAdmission = 0;
+  private final Set<TransactionState<E>> known = new HashSet<>();
   /**
-   * Transactions chosen as victims that have not noticed it yet.
+   * Transactions chosen as victims that need to be notified.
    */
   private final Set<TransactionState<E>> victims = new HashSet<>();
 
@@ -49,12 +51,13 @@ public class DeadlockDetector<E> {
   }
 
   /**
-   * Registers a submitted transaction; a resubmitted one keeps its age.
+   * Registers a submitted transaction, also a resubmitted one, and tells the strategy.
    *
    * @param transaction - {@link TransactionState}
    */
   public void admit(TransactionState<E> transaction) {
-    admissionOrder.putIfAbsent(transaction, nextAdmission++);
+    known.add(transaction);
+    strategy.onSubmit(transaction);
   }
 
   /**
@@ -74,8 +77,7 @@ public class DeadlockDetector<E> {
     }
     waitsFor.put(transaction, new HashSet<>(blockers));
     return findCycle(transaction).map(cycle -> {
-      var victim = strategy.chooseVictim(cycle,
-          t -> admissionOrder.getOrDefault(t, Long.MAX_VALUE));
+      TransactionState<E> victim = strategy.chooseVictim(cycle);
       victims.add(victim);
       return victim;
     });
@@ -88,7 +90,8 @@ public class DeadlockDetector<E> {
    * @param transaction - {@link TransactionState}
    * @throws DeadlockVictimException if {@code transaction} is a victim
    */
-  public void throwIfVictim(TransactionState<E> transaction) throws DeadlockVictimException {
+  public void raiseDeadlockExceptionFor(TransactionState<E> transaction)
+      throws DeadlockVictimException {
     if (victims.remove(transaction)) {
       var cycle = findCycle(transaction).orElse(List.of(transaction));
       waitsFor.remove(transaction);
@@ -100,35 +103,37 @@ public class DeadlockDetector<E> {
    * Forgets the wait-for edges and victim mark of an ended transaction.
    *
    * @param transaction - {@link TransactionState}
-   * @param mayBeResubmitted - false if the transaction committed or is cancelled; its age is
+   * @param mayBeResubmitted - false if the transaction committed or is cancelled; it is
    *                         forgotten as well
    */
   public void end(TransactionState<E> transaction, boolean mayBeResubmitted) {
     waitsFor.remove(transaction);
     victims.remove(transaction);
     if (!mayBeResubmitted) {
-      admissionOrder.remove(transaction);
+      known.remove(transaction);
     }
+    strategy.onEnd(transaction, mayBeResubmitted);
   }
 
   /**
-   * The transactions that {@code transaction} currently waits for.
+   * Returns the transactions that {@code transaction} currently waits for.
    *
    * @param transaction - {@link TransactionState}
    * @return {@link Set}
    */
-  public Set<TransactionState<E>> waitsFor(TransactionState<E> transaction) {
+  public Set<TransactionState<E>> getWaitedFor(TransactionState<E> transaction) {
     return Set.copyOf(waitsFor.getOrDefault(transaction, Set.of()));
   }
 
   /**
-   * Whether the age of {@code transaction} is still kept (it may be resubmitted).
+   * Whether {@code transaction} may still be resubmitted: it was admitted and has neither
+   * committed nor been cancelled.
    *
    * @param transaction - {@link TransactionState}
    * @return boolean
    */
-  public boolean knows(TransactionState<E> transaction) {
-    return admissionOrder.containsKey(transaction);
+  public boolean allowsResubmissionOf(TransactionState<E> transaction) {
+    return known.contains(transaction);
   }
 
   /**
@@ -152,7 +157,7 @@ public class DeadlockDetector<E> {
         if (next.equals(transaction)) {
           var cycle = new ArrayList<TransactionState<E>>();
           for (var t = current; t != null; t = predecessor.get(t)) {
-            cycle.add(0, t);
+            cycle.addFirst(t);
           }
           return Optional.of(cycle);
         }

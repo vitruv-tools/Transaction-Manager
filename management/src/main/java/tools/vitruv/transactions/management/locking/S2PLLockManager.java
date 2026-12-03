@@ -99,7 +99,7 @@ public class S2PLLockManager extends LockManager<EObject> {
         "Transaction has started to unlock; it must not acquire further locks!");
     var pending = new ArrayList<Lock<EObject>>(locks);
     while (true) {
-      deadlockDetector.throwIfVictim(transactionState);
+      deadlockDetector.raiseDeadlockExceptionFor(transactionState);
       var blockers = new HashSet<TransactionState<EObject>>();
       for (var iterator = pending.iterator(); iterator.hasNext(); ) {
         var blocking = testLock(iterator.next(), transactionState);
@@ -114,7 +114,7 @@ public class S2PLLockManager extends LockManager<EObject> {
         return;
       }
       if (victim.isPresent()) {
-        deadlockDetector.throwIfVictim(transactionState);
+        deadlockDetector.raiseDeadlockExceptionFor(transactionState);
         notifyAll(); // wake the victim, which waits in this method
       }
       wait();
@@ -129,7 +129,7 @@ public class S2PLLockManager extends LockManager<EObject> {
    */
   public synchronized Set<TransactionState<EObject>> getWaitsFor(
       TransactionState<EObject> transactionState) {
-    return deadlockDetector.waitsFor(transactionState);
+    return deadlockDetector.getWaitedFor(transactionState);
   }
 
   /**
@@ -181,7 +181,7 @@ public class S2PLLockManager extends LockManager<EObject> {
    * @return the transactions that waited for {@code transactionState} only
    */
   public synchronized Collection<TransactionState<EObject>> cancel(
-      TransactionState<EObject> transactionState) throws InterruptedException {
+      TransactionState<EObject> transactionState) {
     return end(transactionState, false);
   }
 
@@ -196,8 +196,7 @@ public class S2PLLockManager extends LockManager<EObject> {
    * @return the transactions that waited for {@code transactionState} only
    */
   public synchronized Collection<TransactionState<EObject>> endTransaction(
-      TransactionState<EObject> transactionState, boolean committed)
-      throws InterruptedException {
+      TransactionState<EObject> transactionState, boolean committed) {
     return end(transactionState, !committed);
   }
 
@@ -209,7 +208,7 @@ public class S2PLLockManager extends LockManager<EObject> {
    * @return boolean
    */
   public synchronized boolean keepsAgeOf(TransactionState<EObject> transactionState) {
-    return deadlockDetector.knows(transactionState);
+    return deadlockDetector.allowsResubmissionOf(transactionState);
   }
 
   private synchronized Collection<TransactionState<EObject>>

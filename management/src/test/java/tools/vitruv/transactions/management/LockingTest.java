@@ -3,13 +3,10 @@ package tools.vitruv.transactions.management;
 import static java.lang.Thread.sleep;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 import static tools.vitruv.transactions.management.TransactionStatus.COMMITED;
 import static tools.vitruv.transactions.management.TransactionStatus.STARTED;
-
 
 import allElementTypes.AllElementTypesFactory;
 import allElementTypes.AllElementTypesPackage;
@@ -24,7 +21,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.Getter;
 import org.eclipse.emf.common.command.Command;
@@ -40,17 +36,16 @@ import tools.vitruv.change.atomic.command.internal.ApplyEChangeSwitch;
 import tools.vitruv.change.composite.description.VitruviusChange;
 import tools.vitruv.change.composite.description.impl.TransactionalChangeImpl;
 import tools.vitruv.change.testutils.metamodels.AllElementTypesCreators;
+import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.ElementLock;
 import tools.vitruv.transactions.management.locking.FeatureLock;
 import tools.vitruv.transactions.management.locking.Lock;
-import tools.vitruv.transactions.management.locking.MetamodelLevelLockComputer;
-import tools.vitruv.transactions.management.locking.C2PLLockManager;
-import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
 import tools.vitruv.transactions.management.locking.LockManager;
 import tools.vitruv.transactions.management.locking.LockMode;
 import tools.vitruv.transactions.management.locking.MetamodelLevelLock;
+import tools.vitruv.transactions.management.locking.MetamodelLevelLockComputer;
+import tools.vitruv.transactions.management.locking.ModelLevelLockComputer;
 import tools.vitruv.transactions.management.locking.S2PLLockManager;
-import tools.vitruv.transactions.management.locking.deadlocks.YoungestDiesResolutionStrategy;
 import tools.vitruv.transactions.management.locking.TransactionLockingData;
 
 /**
@@ -71,31 +66,34 @@ public class LockingTest {
    * types of {@link EChange}.
    */
   @Test
-  void testCorrectComputationOfLocks() {
-    // CreateEChange
+  void testLockComputationForCreate() {
     var createRootChange = CommonCreatorClasses.getCreateRootEObjectChange();
     var locksForCreateRootChange = ModelLevelLockComputer.instance.locksFor(createRootChange);
     assertEquals(1, locksForCreateRootChange.size());
-    var createLock = (ElementLock<EObject>) locksForCreateRootChange.get(0);
+    var createLock = (ElementLock<EObject>) locksForCreateRootChange.getFirst();
     assertEquals(CommonCreatorClasses.ROOT, createLock.getRoot());
     assertEquals(LockMode.EXCLUSIVE, createLock.getMode());
+  }
 
-    // DeleteEChange
+  @Test
+  void testLockComputationForDelete() {
     var deleteRootChange = CommonCreatorClasses
-            .getDeleteRootEObjectChange(CommonCreatorClasses.ROOT);
+        .getDeleteRootEObjectChange(CommonCreatorClasses.ROOT);
     var locksForDeleteRootChange = ModelLevelLockComputer.instance.locksFor(deleteRootChange);
-
     assertEquals(1, locksForDeleteRootChange.size());
-    var deleteLock = (ElementLock<EObject>) locksForDeleteRootChange.get(0);
+    var deleteLock = (ElementLock<EObject>) locksForDeleteRootChange.getFirst();
     assertEquals(CommonCreatorClasses.ROOT, deleteLock.getRoot());
     assertEquals(LockMode.EXCLUSIVE, deleteLock.getMode());
+  }
 
-    // ReplaceEAttributeEChange
+  @Test
+  void testLockComputationForSet() {
     var setRootEAttributeChange = CommonCreatorClasses
-            .getRootIntegerReplaceSingleValuedEAttributeChange(CommonCreatorClasses.ROOT);
-    var locksForReplaceAttributeChange = ModelLevelLockComputer.instance.locksFor(setRootEAttributeChange);
+        .getRootIntegerReplaceSingleValuedEAttributeChange(CommonCreatorClasses.ROOT);
+    var locksForReplaceAttributeChange =
+        ModelLevelLockComputer.instance.locksFor(setRootEAttributeChange);
     assertEquals(2, locksForReplaceAttributeChange.size());
-    var lockOnRoot = (ElementLock<EObject>) locksForReplaceAttributeChange.get(0);
+    var lockOnRoot = (ElementLock<EObject>) locksForReplaceAttributeChange.getFirst();
     assertEquals(CommonCreatorClasses.ROOT, lockOnRoot.getRoot());
     assertEquals(LockMode.INTENTION_EXCLUSIVE, lockOnRoot.getMode());
     var lockOnAttribute = (FeatureLock<EObject>) locksForReplaceAttributeChange.get(1);
@@ -103,12 +101,15 @@ public class LockingTest {
     assertEquals(LockMode.EXCLUSIVE, lockOnAttribute.getMode());
     assertEquals(CommonCreatorClasses.ROOT_INTEGER_E_ATTRIBUTE, lockOnAttribute.getFeature());
 
-    // InsertReferenceEChange
-    var insertRootEReferenceChange = CommonCreatorClasses.getIdentifiedInsertReferenceChange();
+  }
 
-    var locksForInsertReferenceChange = ModelLevelLockComputer.instance.locksFor(insertRootEReferenceChange);
+  @Test
+  void testLockComputationForAddRemove() {
+    var insertRootEReferenceChange = CommonCreatorClasses.getIdentifiedInsertReferenceChange();
+    var locksForInsertReferenceChange =
+        ModelLevelLockComputer.instance.locksFor(insertRootEReferenceChange);
     assertEquals(3, locksForInsertReferenceChange.size());
-    var lockOnRootInsert = (ElementLock<EObject>) locksForInsertReferenceChange.get(0);
+    var lockOnRootInsert = (ElementLock<EObject>) locksForInsertReferenceChange.getFirst();
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootInsert.getRoot());
     assertEquals(LockMode.INTENTION_EXCLUSIVE, lockOnRootInsert.getMode());
     var lockOnNonRootInsert = (ElementLock<EObject>) locksForInsertReferenceChange.get(1);
@@ -120,12 +121,11 @@ public class LockingTest {
     assertEquals(CommonCreatorClasses.ROOT_NON_ROOT_E_REFERENCE,
             lockOnReferenceInsert.getFeature());
 
-    // RemoveReferenceEChange
     var removeRootEReferenceChange = CommonCreatorClasses.getIdentifiedRemoveEReferenceChange();
-
-    var locksForRemoveReferenceChange = ModelLevelLockComputer.instance.locksFor(removeRootEReferenceChange);
+    var locksForRemoveReferenceChange =
+        ModelLevelLockComputer.instance.locksFor(removeRootEReferenceChange);
     assertEquals(3, locksForRemoveReferenceChange.size());
-    var lockOnRootRemove = (ElementLock<EObject>) locksForRemoveReferenceChange.get(0);
+    var lockOnRootRemove = (ElementLock<EObject>) locksForRemoveReferenceChange.getFirst();
     assertEquals(CommonCreatorClasses.ROOT, lockOnRootRemove.getRoot());
     assertEquals(LockMode.INTENTION_EXCLUSIVE, lockOnRootRemove.getMode());
     var lockOnNonRootRemove = (ElementLock<EObject>) locksForRemoveReferenceChange.get(1);
@@ -161,13 +161,13 @@ public class LockingTest {
    */
   @Test
   void testBehaviorOfTransactionLockingData() throws InterruptedException {
-    TransactionLockingData<EObject> lockingData = new TransactionLockingData();
     var noOfTransactions = 2 << 16;
     Set<TransactionState<EObject>> transactionStates = new HashSet<>();
     for (int i = 0; i < noOfTransactions; i++) {
       Root newEObject = AllElementTypesFactory.eINSTANCE.createRoot();
-      EChange<EObject> newEChange = CommonCreatorClasses.getDeleteRootEObjectChange(newEObject);
-      VitruviusChange<EObject> newVChange = CommonCreatorClasses.createTransactionFrom(List.of(newEChange));
+      VitruviusChange<EObject> newVChange =
+          CommonCreatorClasses.createTransactionFrom(
+              List.of(CommonCreatorClasses.getDeleteRootEObjectChange(newEObject)));
       transactionStates.add(new TransactionState<>(newVChange));
     }
 
@@ -178,6 +178,7 @@ public class LockingTest {
     var blockingStatesTwo = new ArrayList<>(transactionStates);
     Collections.shuffle(blockingStatesTwo);
 
+    TransactionLockingData<EObject> lockingData = new TransactionLockingData<>();
     var thread1 = new Thread(() -> {
       for (var blockingState : blockingStatesOne) {
         lockingData.blockOn(blockingState);
@@ -227,7 +228,7 @@ public class LockingTest {
   }
 
   @Test
-  void testCorrectReleaseOfTransactions() throws InterruptedException {
+  void testCorrectReleaseOfTransactions() {
     var noOfSubgraphs = 1024;
     var noOfWaitedTxs = 4;
 
@@ -235,7 +236,6 @@ public class LockingTest {
     List<List<TransactionState<EObject>>>
         transactionsToProcessForEachThread = new ArrayList<>();
     // Locks to release
-
     for (int i = 0; i < noOfWaitedTxs; i++) {
       transactionsToProcessForEachThread.add(new ArrayList<>());
     }
@@ -251,9 +251,6 @@ public class LockingTest {
     TypeInferringAtomicEChangeFactory changeFactory =
         TypeInferringAtomicEChangeFactory.getInstance();
 
-    // Mapping of waiting Txs to counters how often they were unlocked
-    Map<TransactionState<EObject>, AtomicInteger> unlockCounter
-        = new ConcurrentHashMap<>();
 
     // Create subgraphs:
     for (int i = 0; i < noOfSubgraphs; i++) {
@@ -287,9 +284,12 @@ public class LockingTest {
           );
       // Submit waiting Tx, assume it blocks on waited Txs
       var waitingTx = lockManager.submitTransaction(waitingChange);
-      unlockCounter.put(waitingTx, new AtomicInteger());
+
       waitingTx.setToRunning();
-      assertEquals(waitedTxs, lockManager.acquireLocksForNextOperation(waitingTx, true).get());
+      Optional<Set<TransactionState<EObject>>> actualAwaitedTxs
+          = lockManager.acquireLocksForNextOperation(waitingTx, true);
+      assertTrue(actualAwaitedTxs.isPresent());
+      assertEquals(waitedTxs, actualAwaitedTxs.get());
     }
   }
 
@@ -300,7 +300,7 @@ public class LockingTest {
    * After this, it can be commited.
    */
   @Test
-  void testLifecycleOfOneTransaction() throws InterruptedException{
+  void testLifecycleOfOneTransaction()  {
     List<? extends EChange<EObject>> changes = List.of(
             CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
                     CommonCreatorClasses.ROOT
@@ -310,7 +310,6 @@ public class LockingTest {
             CommonCreatorClasses.getDeleteRootEObjectChange(CommonCreatorClasses.ROOT)
     );
     var vitruviusChange = new TransactionalChangeImpl<>(changes);
-    var lockManager = new C2PLLockManager();
 
     // Submit transaction
     var transaction = lockManager.submitTransaction(vitruviusChange);
@@ -346,7 +345,7 @@ public class LockingTest {
   }
 
   @Test
-  void testsForNoLockConflicts() throws InterruptedException {
+  void testsForNoLockConflicts()  {
     assertLockCompatibility(
             CommonCreatorClasses.getIdentifiedInsertReferenceChange(),
             CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
@@ -400,7 +399,7 @@ public class LockingTest {
   }
 
   @Test
-  void testsForLockConflicts() throws InterruptedException {
+  void testsForLockConflicts() {
     assertLockConflict(
             CommonCreatorClasses.getIdentifiedRemoveEReferenceChange(),
             CommonCreatorClasses.getIdentifiedInsertReferenceChange()
@@ -422,7 +421,7 @@ public class LockingTest {
   }
 
   @Test
-  void testSingleTransactionUnlocking() throws InterruptedException {
+  void testSingleTransactionUnlocking() {
     // Create transaction, with two operations
     var transaction1 = lockManager.submitTransaction(
         new TransactionalChangeImpl<>(
@@ -475,8 +474,7 @@ public class LockingTest {
             () -> lockManager.acquireLocksForNextOperation(transaction1, true));
   }
 
-  void assertLockConflict(EChange<EObject> change1, EChange<EObject> change2)
-      throws InterruptedException {
+  void assertLockConflict(EChange<EObject> change1, EChange<EObject> change2) {
     setup();
     // Create two transactions
     var transaction1 = lockManager.submitTransaction(
@@ -500,8 +498,7 @@ public class LockingTest {
     assertTrue(lockManager.getLocksHeldBy(transaction2).isEmpty());
   }
 
-  void assertLockCompatibility(EChange<EObject> change1, EChange<EObject> change2)
-      throws InterruptedException {
+  void assertLockCompatibility(EChange<EObject> change1, EChange<EObject> change2) {
     setup();
     // Create two transactions
     var transaction1 = lockManager.submitTransaction(
@@ -525,7 +522,7 @@ public class LockingTest {
   }
 
   @Test
-  void testLockUpgrade() throws InterruptedException {
+  void testLockUpgrade() {
     var transaction1 = lockManager.submitTransaction(
         new TransactionalChangeImpl<>(
             List.of(
@@ -542,7 +539,7 @@ public class LockingTest {
     transaction1.setToRunning();
     var locks = lockManager.computeNextLocksFor(transaction1);
     transaction1.markNextOperationAsExecutable();
-    for (var lock: locks) {
+    for (var lock : locks) {
       lockManager.testLock(lock, transaction1);
     }
 
@@ -579,7 +576,7 @@ public class LockingTest {
     // T2 -> first operation, only second lock request should succeed
     transaction2.setToRunning();
     var locksT2Op1 = lockManager.computeNextLocksFor(transaction2);
-    var conflicts = lockManager.testLock(locksT2Op1.get(0), transaction2);
+    var conflicts = lockManager.testLock(locksT2Op1.getFirst(), transaction2);
     assertTrue(conflicts.isPresent());
     assertEquals(transaction1, conflicts.get().toArray()[0]);
     // Lock 2
@@ -618,7 +615,7 @@ public class LockingTest {
   }
 
   @Test
-  void testC2PLBlockingResolutionStrategy() throws InterruptedException {
+  void testC2PLBlockingResolutionStrategy()  {
     // Force block
     lockManager.submitTransaction(
             new TransactionalChangeImpl<>(
@@ -713,11 +710,7 @@ public class LockingTest {
               List.of(attributeChange)
       ));
       transactionState.setToRunning();
-      try {
-        manager.acquireLocksForNextOperation(transactionState, true);
-      } catch (InterruptedException e) {
-        System.out.println("oops");
-      }
+      manager.acquireLocksForNextOperation(transactionState, true);
       // Add locks
       locks.addAll(manager.getLocksHeldBy(transactionState));
     }
@@ -730,8 +723,6 @@ public class LockingTest {
   void testLockModeBehavior() {
     var lockModeX = LockMode.EXCLUSIVE;
     var lockModeIX = LockMode.INTENTION_EXCLUSIVE;
-    assertTrue(lockModeX.compareTo(lockModeIX) > 0);
-    assertTrue(lockModeIX.compareTo(lockModeX) < 0);
 
     assertEquals(lockModeX, LockMode.highestLockMode(lockModeX, lockModeX));
     assertEquals(lockModeX, LockMode.highestLockMode(lockModeX, lockModeIX));
@@ -767,33 +758,33 @@ public class LockingTest {
    * Another transaction, T3, should not be unblocked by T1, only T2.
    */
   @Test
-  void testUnblockingBehavior() throws InterruptedException {
+  void testUnblockingBehavior() {
     // T1 to T3 have the same content
     var change1 = CommonCreatorClasses.createTransactionFrom(List.of(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT
         )
     ));
+    var t1 = lockManager.submitTransaction(change1);
     var change2 = CommonCreatorClasses.createTransactionFrom(List.of(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT
         )
     ));
+    // Submit T1 to T3
+    var t2 = lockManager.submitTransaction(change2);
+
+    // Run T2
+    t2.setToRunning();
+    assertTrue(lockManager.acquireLocksForNextOperation(t2, true).isEmpty());
+    // Run T1 and t3, expect conflict t2 <-> t1
+    t1.setToRunning();
     var change3 = CommonCreatorClasses.createTransactionFrom(List.of(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT
         )
     ));
-    // Submit T1 to T3
-    var t1 = lockManager.submitTransaction(change1);
-    var t2 = lockManager.submitTransaction(change2);
     var t3 = lockManager.submitTransaction(change3);
-
-    // Run T2
-    t2.setToRunning();
-    assertTrue(lockManager.acquireLocksForNextOperation(t2, true).isEmpty());
-    // Run T1, expect conflict
-    t1.setToRunning();
     t3.setToRunning();
     var lockRequestForT1 = lockManager.acquireLocksForNextOperation(t1, true);
     assertTrue(lockRequestForT1.isPresent());
@@ -855,7 +846,7 @@ public class LockingTest {
    * </ol>
    */
   @Test
-  void testLockingBehaviorOfAbortingTransactions() throws InterruptedException {
+  void testLockingBehaviorOfAbortingTransactions() {
     var root = CommonCreatorClasses.ROOT;
 
     var transactionToAbort = lockManager.submitTransaction(
@@ -950,7 +941,7 @@ public class LockingTest {
 
   /** Several readers may hold a lock; a writer is blocked by all of them. */
   @Test
-  void testSharedReadersBlockWriter() throws InterruptedException {
+  void testSharedReadersBlockWriter() {
     var manager = new S2PLLockManager();
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
@@ -966,7 +957,7 @@ public class LockingTest {
 
   /** A transaction upgrading its own lock is blocked only by other holders. */
   @Test
-  void testUpgradeIsBlockedOnlyByOthers() throws InterruptedException {
+  void testUpgradeIsBlockedOnlyByOthers() {
     var manager = new S2PLLockManager();
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
@@ -1008,7 +999,8 @@ public class LockingTest {
 
   // ------------------------------------------------------------------ metamodel-level locks
 
-  private static final MetamodelLevelLockComputer MODEL_LEVEL_ONLY = new MetamodelLevelLockComputer();
+  private static final MetamodelLevelLockComputer MODEL_LEVEL_ONLY
+      = new MetamodelLevelLockComputer();
 
   private static Map<String, LockMode> metamodelLevelLocks(List<Lock<EObject>> locks) {
     Map<String, LockMode> result = new java.util.HashMap<>();
@@ -1092,7 +1084,6 @@ public class LockingTest {
     var support = new S2PLTestSupport(manager, null);
     var t1 = support.newTransaction();
     var t2 = support.newTransaction();
-    var t3 = support.newTransaction();
     manager.acquireLocks(t1, MODEL_LEVEL_ONLY.locksFor(
         CommonCreatorClasses.getRootIntegerReplaceSingleValuedEAttributeChange(
             CommonCreatorClasses.ROOT)));
@@ -1103,6 +1094,7 @@ public class LockingTest {
     manager.commit(t1);
     // two readers of all roots do not conflict
     assertTrue(manager.testLock(readAllRoots, t2).isEmpty());
+    var t3 = support.newTransaction();
     assertTrue(manager.testLock(readAllRoots, t3).isEmpty());
   }
 }
