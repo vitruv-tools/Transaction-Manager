@@ -15,7 +15,8 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * <ul>
  *   <li>{@link #onMetamodel(EPackage, LockMode)}: all models of a metamodel,</li>
  *   <li>{@link #onClass(EClass, LockMode)}: all instances of a class (any of their features),</li>
- *   <li>{@link #onFeature(EStructuralFeature, LockMode)}: one feature on all instances of its class.</li>
+ *   <li>{@link #onFeature(EStructuralFeature, LockMode)}:
+ *   one feature on all instances of its class.</li>
  * </ul>
  *
  * <p>A lock below takes the intention mode on the nodes above it (see

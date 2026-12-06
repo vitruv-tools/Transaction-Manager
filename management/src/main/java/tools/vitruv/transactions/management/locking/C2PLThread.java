@@ -4,7 +4,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.apache.logging.log4j.LogManager;
@@ -19,7 +18,7 @@ import tools.vitruv.transactions.management.scheduling.VitruviusTransactionExecu
 
 /** A {@link C2PLThread} executes a {@link TransactionState} following the C2PL protocol. */
 public class C2PLThread extends VitruviusTransactionExecutorThread {
-  /** Global logger instance */
+  /** Global logger instance. */
   private static final Logger LOGGER = LogManager.getLogger(C2PLThread.class);
 
   /** The lock manager to consult for acquiring/releasing locks. */
@@ -36,11 +35,16 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
    */
   public C2PLThread(
       TransactionState<EObject> transactionState,
-      ConcurrentLinkedDeque<SchedulingEventObserver<EObject>> observers,
+      List<SchedulingEventObserver<EObject>> observers,
       InternalVirtualModel virtualModel,
       C2PLLockManager lockManager,
       ReentrantReadWriteLock consistencyCheckingLock) {
-    this(transactionState, observers, virtualModel, lockManager, Optional.empty(), consistencyCheckingLock);
+    this(transactionState,
+        observers,
+        virtualModel,
+        lockManager,
+        Optional.empty(),
+        consistencyCheckingLock);
   }
 
   /**
@@ -56,7 +60,7 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
    */
   public C2PLThread(
       TransactionState<EObject> transactionState,
-      ConcurrentLinkedDeque<SchedulingEventObserver<EObject>> observers,
+      List<SchedulingEventObserver<EObject>> observers,
       InternalVirtualModel virtualModel,
       C2PLLockManager lockManager,
       Optional<Path> constraintsFile,
@@ -90,7 +94,7 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
     while (transactionState.wantsToAcquireLocks()) {
       var blockingTransactions = lockManager.acquireLocksForNextOperation(transactionState, true);
       if (blockingTransactions.isPresent()) {
-        handleBlock(blockingTransactions.get());
+        handleBlock();
         // Inform observers about block
         observers.forEach(
             observer -> observer.observeBlockOf(this.transactionState, blockingTransactions.get()));
@@ -144,13 +148,11 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
   /**
    * Handles a transaction block by releasing all locks that {@code transactionState} holds, marking
    * none its operations to be executable, and informing all observers.
-   *
-   * @param blockingTransactions - {@link Set}
    */
-  private void handleBlock(Set<TransactionState<EObject>> blockingTransactions)
-      throws InterruptedException {
+  private void handleBlock() {
     transactionState.setToBlocked();
-    // Go back to the start of the transaction, do not execute anything
-    while (transactionState.goToPreviousOperationForExecutionCheck()) {}
+    while (transactionState.goToPreviousOperationForExecutionCheck()) {
+      // Go back to the start of the transaction, do not execute anything
+    }
   }
 }

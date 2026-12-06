@@ -11,6 +11,7 @@ import java.util.Set;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 
 /**
+ * Measurement class for transaction execution statistics.
  * Computes the following statistics about transactions:
  *
  * <ol>
@@ -154,11 +155,11 @@ public class TransactionPerformanceMeasurer<E> implements SchedulingEventObserve
   }
 
   /**
-   * Acceptance rate information, which contains:
+   * Acceptance rate information. Contains:
    *
    * <ol>
    *   <li>numbers about all active, submitted, aborted and commited transactions,</li>
-   *   <li>relative values in percent.</li>
+   *   <li>and their relative values in percent.</li>
    * </ol>
    */
   public record AcceptanceRates(
@@ -170,14 +171,25 @@ public class TransactionPerformanceMeasurer<E> implements SchedulingEventObserve
       BigDecimal committedPercent,
       BigDecimal activePercent
   ) {
+    /**
+     * Computes acceptance rate information.
+     *
+     * @param aborted long
+     * @param commited long
+     * @param active long
+     */
     public AcceptanceRates(long aborted, long commited, long active) {
       this(aborted + commited + active,
           aborted,
           commited,
           active,
-          new BigDecimal(aborted).divide(new BigDecimal(aborted + commited + active)).scaleByPowerOfTen(2),
-          new BigDecimal(commited).divide(new BigDecimal(aborted + commited + active)).scaleByPowerOfTen(2),
-          new BigDecimal(active).divide(new BigDecimal(aborted + commited + active)).scaleByPowerOfTen(2));
+          percentage(aborted, aborted + commited + active),
+          percentage(commited, aborted + commited + active),
+          percentage(active, aborted + commited + active));
     }
-  };
+
+    private static BigDecimal percentage(long part, long all) {
+      return new BigDecimal(part).divide(new BigDecimal(all)).scaleByPowerOfTen(2);
+    }
+  }
 }

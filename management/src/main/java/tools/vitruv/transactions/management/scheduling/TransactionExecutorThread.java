@@ -1,6 +1,7 @@
 package tools.vitruv.transactions.management.scheduling;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import tools.vitruv.transactions.management.TransactionState;
@@ -24,6 +25,7 @@ public abstract class TransactionExecutorThread<E>
   protected final TransactionState<E> transactionState;
   /**
    * Observers that can be informed about transaction/scheduling events.
+   * Thread-safe.
    */
   protected final ConcurrentLinkedDeque<SchedulingEventObserver<E>> observers;
 
@@ -31,12 +33,12 @@ public abstract class TransactionExecutorThread<E>
    * Creates a new {@link TransactionExecutorThread}.
    *
    * @param transactionState {@link TransactionState}
-   * @param observers {@link ConcurrentLinkedDeque}
+   * @param observers {@link List}
    */
-  public TransactionExecutorThread(TransactionState<E> transactionState,
-                                   ConcurrentLinkedDeque<SchedulingEventObserver<E>> observers) {
+  protected TransactionExecutorThread(TransactionState<E> transactionState,
+                                   List<SchedulingEventObserver<E>> observers) {
     this.transactionState = transactionState;
-    this.observers = observers;
+    this.observers = new ConcurrentLinkedDeque<>(observers);
   }
 
   /**

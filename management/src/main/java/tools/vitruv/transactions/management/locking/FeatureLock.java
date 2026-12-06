@@ -12,7 +12,7 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * for reads, they are shared ({@link #FeatureLock(Object, EStructuralFeature, LockMode)}).
  */
 @EqualsAndHashCode(callSuper = true)
-public class FeatureLock<Element> extends Lock<Element> {
+public class FeatureLock<E> extends Lock<E> {
   /**
    * The feature of {@code root} that needs to be locked.
    */
@@ -25,7 +25,7 @@ public class FeatureLock<Element> extends Lock<Element> {
    * @param root - {@link EObject}
    * @param feature - {@link EStructuralFeature}
    */
-  public FeatureLock(Element root, EStructuralFeature feature) {
+  public FeatureLock(E root, EStructuralFeature feature) {
     this(root, feature, LockMode.EXCLUSIVE);
   }
 
@@ -36,13 +36,13 @@ public class FeatureLock<Element> extends Lock<Element> {
    * @param feature - {@link EStructuralFeature}
    * @param mode - {@link LockMode}
    */
-  public FeatureLock(Element root, EStructuralFeature feature, LockMode mode) {
+  public FeatureLock(E root, EStructuralFeature feature, LockMode mode) {
     super(root, mode);
     this.feature = feature;
   }
 
   @Override
-  public Lock<Element> convert(LockMode newMode) {
+  public Lock<E> convert(LockMode newMode) {
     return new FeatureLock<>(this.root, this.feature, newMode);
   }
 }

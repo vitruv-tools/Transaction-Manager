@@ -1,7 +1,7 @@
 package tools.vitruv.transactions.management;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static tools.vitruv.transactions.management.locking.LockMode.EXCLUSIVE;
@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.awaitility.Awaitility;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.junit.jupiter.api.AfterEach;
@@ -98,18 +99,15 @@ class StrictTwoPhaseLockingTest {
   }
 
   /** Waits until {@code transaction} waits for another transaction (has wait-for edges). */
-  private void awaitWaiting(TransactionState<EObject> transaction) throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
-    while (lockManager.getWaitsFor(transaction).isEmpty()) {
-      if (System.nanoTime() > deadline) {
-        throw new AssertionError("transaction does not wait");
-      }
-      Thread.sleep(5);
-    }
+  private void awaitWaiting(TransactionState<EObject> transaction) {
+    Awaitility.await("transaction waits")
+        .atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .pollInterval(5, TimeUnit.MILLISECONDS)
+        .until(() -> !lockManager.getWaitsFor(transaction).isEmpty());
   }
 
   private Future<?> acquireInBackground(TransactionState<EObject> transaction,
-      List<? extends Lock<EObject>> locks) {
+      List<? extends Lock<EObject>> locks)  {
     return executor.submit(() -> {
       lockManager.acquireLocks(transaction, locks);
       return null;
@@ -121,9 +119,9 @@ class StrictTwoPhaseLockingTest {
     future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
   }
 
-  private static void assertStillWaiting(Future<?> future) throws InterruptedException {
-    Thread.sleep(50);
-    assertFalse(future.isDone(), "request should still wait");
+  private static void assertStillWaiting(Future<?> future) {
+    assertThrows(TimeoutException.class, () -> future.get(50, TimeUnit.MILLISECONDS),
+        "request should still wait");
   }
 
   // ------------------------------------------------------------------ modes
@@ -154,7 +152,7 @@ class StrictTwoPhaseLockingTest {
   }
 
   @Test
-  void testSharedReadersBlockWriter() throws InterruptedException {
+  void testSharedReadersBlockWriter() {
     var t1 = newTransaction();
     var t2 = newTransaction();
     var t3 = newTransaction();
@@ -165,7 +163,7 @@ class StrictTwoPhaseLockingTest {
   }
 
   @Test
-  void testUpgradeIsBlockedOnlyByOthers() throws InterruptedException {
+  void testUpgradeIsBlockedOnlyByOthers() {
     var t1 = newTransaction();
     var t2 = newTransaction();
     assertTrue(lockManager.testLock(singleValuedEAttribute(INTENTION_SHARED), t1).isEmpty());
@@ -230,7 +228,7 @@ class StrictTwoPhaseLockingTest {
 
     var failure = assertThrows(ExecutionException.class,
         () -> youngerRequest.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-    assertTrue(failure.getCause() instanceof DeadlockVictimException);
+    assertInstanceOf(DeadlockVictimException.class, failure.getCause());
     assertStillWaiting(olderRequest);
     lockManager.abort(younger);
     assertCompletes(olderRequest);

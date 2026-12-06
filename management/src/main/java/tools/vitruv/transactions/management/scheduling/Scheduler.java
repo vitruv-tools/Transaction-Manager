@@ -17,10 +17,9 @@ import tools.vitruv.transactions.management.TransactionState;
  * <p>Schedulers delegate the application of transactions to {@link TransactionExecutorThread}s.
  * Multiple transactions may run concurrently.
  *
- * @param <E> - Type of model elements an environment holds.
- * @param <T> - Type of transaction executor threads.
+ * @param <E> Type of model elements an environment holds.
  */
-public interface Scheduler<E, T extends TransactionExecutorThread<E>> {
+public interface Scheduler<E> {
   /**
    * Returns the environment for which transactions are scheduled.
    *

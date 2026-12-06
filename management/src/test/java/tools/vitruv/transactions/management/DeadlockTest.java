@@ -174,7 +174,7 @@ class DeadlockTest {
   }
 
   @Test
-  void testAgeIsForgottenOnCommitAndCancelButKeptForResubmission() throws Exception {
+  void testAgeIsForgottenOnCommitAndCancelButKeptForResubmission() {
     var committed = support.newTransaction();
     var aborted = support.newTransaction();
     var cancelled = support.newTransaction();
