@@ -116,7 +116,7 @@ public class TransactionPerformanceMeasurer<E> implements SchedulingEventObserve
    *
    * @return List<BigDecimal>
    */
-  private List<BigDecimal> getLatencies() {
+  public List<BigDecimal> getLatencies() {
     return latencyData
         .entrySet()
         .stream()

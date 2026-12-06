@@ -19,7 +19,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.Getter;
@@ -150,11 +149,12 @@ public class LockingTest {
   }
 
   /**
+   * Tests the behavior of concurrent accesses to {@link TransactionLockingData}.
    * Two threads do the following:
    *
    * <ol>
    *   <li>Add new, blocking transactions to a {@link TransactionLockingData} object.
-   *   If these are the same, then only addition is registered</li>
+   *   If these are the same, then only addition is registered.</li>
    *   <li>Remove these transactions afterward. Only once it is reported that this succeeded.</li>
    * </ol>
    */
