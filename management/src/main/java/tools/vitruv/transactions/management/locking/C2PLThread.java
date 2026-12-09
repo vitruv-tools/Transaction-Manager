@@ -12,11 +12,14 @@ import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
+import tools.vitruv.transactions.management.scheduling.ChangeApplicationFailedException;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 import tools.vitruv.transactions.management.scheduling.TransactionExecutorThread;
 import tools.vitruv.transactions.management.scheduling.VitruviusTransactionExecutorThread;
 
-/** A {@link C2PLThread} executes a {@link TransactionState} following the C2PL protocol. */
+/**
+ * A {@link C2PLThread} executes a {@link TransactionState} following the C2PL protocol.
+ */
 public class C2PLThread extends VitruviusTransactionExecutorThread {
   /** Global logger instance. */
   private static final Logger LOGGER = LogManager.getLogger(C2PLThread.class);
@@ -84,9 +87,11 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
    * @return result {@link TransactionExecutorThread.Result} result contains the {@link
    *     TransactionStatus} described above, and in the case of {@link TransactionStatus#COMMITED},
    *     also the unblocked transactions.
+   * @throws ChangeApplicationFailedException if during an abort, an inverse EChange cannot be applied
    */
   @Override
-  public TransactionExecutorThread.Result<EObject> call() throws InterruptedException {
+  public TransactionExecutorThread.Result<EObject> call()
+      throws InterruptedException, ChangeApplicationFailedException {
     observers.forEach(observer -> observer.observeRunning(transactionState));
     transactionState.setToRunning();
 
@@ -109,7 +114,7 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
         super.applyEChangeForward();
       }
       checkConsistency();
-    } catch (IllegalArgumentException | IllegalStateException e) {
+    } catch (ChangeApplicationFailedException e) {
       LOGGER.warn(
           "Failed to apply transaction {} due to {}, rolling back",
           transactionState,

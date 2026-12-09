@@ -40,7 +40,7 @@ public class C2PLScheduler extends AbstractScheduler<C2PLThread> {
   public C2PLScheduler(InternalVirtualModel multiModelEnvironment,
                        int maximumConcurrentNumberOfThreads,
                        Optional<Path> constraintsFile) {
-    super(multiModelEnvironment, maximumConcurrentNumberOfThreads, constraintsFile);
+    super(multiModelEnvironment, maximumConcurrentNumberOfThreads, constraintsFile,  new C2PLLockManager());
   }
 
   @Override

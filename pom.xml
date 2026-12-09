@@ -21,8 +21,8 @@
   <description />
 
   <properties>
-    <vitruv.version>4.0.2-SNAPSHOT</vitruv.version>
-    <vitruv-dsls.version>4.0.2-SNAPSHOT</vitruv-dsls.version>
+    <vitruv.version>4.0.3-SNAPSHOT</vitruv.version>
+    <vitruv-dsls.version>4.0.3-SNAPSHOT</vitruv-dsls.version>
   </properties>
 
   <!-- Modules -->

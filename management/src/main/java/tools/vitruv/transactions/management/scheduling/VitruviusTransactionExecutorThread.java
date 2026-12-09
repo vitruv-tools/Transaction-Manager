@@ -137,20 +137,23 @@ public abstract class VitruviusTransactionExecutorThread
    * the unresolved resulting change.
    *
    * @return {@link EChange}
+   * @throws ChangeApplicationFailedException if change application fails
    */
-  protected EChange<Uuid> applyEChangeForward() {
+  protected EChange<Uuid> applyEChangeForward() throws ChangeApplicationFailedException {
     var eChange = transactionState.getNextOperationForExecution();
-    checkState(isApplicable(eChange), "EChange is not applicable, rollback required");
 
     // Wait to apply change in presence of consistency checks
     constraintCheckingLock.readLock().lock();
     try {
       // Apply change
+      checkState(isApplicable(eChange), "EChange is not applicable, rollback required");
       hasHadEffect.put(eChange, hasEffect(eChange));
       var unresolvedChange = assignUuidToEChange(eChange);
       ApplyEChangeSwitch.applyEChange(eChange, true);
       updateEObjectToUuidMapping(eChange, unresolvedChange);
       return unresolvedChange;
+    } catch (Exception e) {
+      throw new ChangeApplicationFailedException(eChange, e);
     } finally {
       // Regardless of outcome, release the "read" lock
       constraintCheckingLock.readLock().unlock();
@@ -189,8 +192,9 @@ public abstract class VitruviusTransactionExecutorThread
    * and returns the unresolved resulting change.
    *
    * @return {@link EChange}
+   * @throws ChangeApplicationFailedException if the inverse could not be applied
    */
-  protected EChange<Uuid> applyEChangeBackward() {
+  protected EChange<Uuid> applyEChangeBackward() throws ChangeApplicationFailedException {
     var eChangeToInvert = transactionState.getNextInverseOperation();
     var eChangeInverse = InverseEChangeComputer.computeInverseOf(eChangeToInvert);
     checkState(isApplicable(eChangeInverse), "EChange is not applicable, rollback impossible!");
@@ -203,6 +207,8 @@ public abstract class VitruviusTransactionExecutorThread
         updateEObjectToUuidMapping(eChangeInverse, unresolvedInverseChange);
       }
       return unresolvedInverseChange;
+    } catch (Exception e) {
+      throw new ChangeApplicationFailedException(eChangeInverse, e);
     } finally {
       constraintCheckingLock.readLock().unlock();
     }
