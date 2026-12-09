@@ -24,7 +24,6 @@ import tools.vitruv.framework.vsum.VirtualModel;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
-import tools.vitruv.transactions.management.locking.C2PLLockManager;
 import tools.vitruv.transactions.management.locking.C2PLThread;
 import tools.vitruv.transactions.management.locking.LockManager;
 
@@ -86,7 +85,7 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
   /**
    * Lock manager used to determine if lock requests can be granted.
    */
-  protected final LockManager<EObject> lockManager = new C2PLLockManager();
+  protected final LockManager<EObject> lockManager;
   /**
    * An additional lock to use for checking consistency upon commit.
    */
@@ -106,18 +105,21 @@ public abstract class AbstractScheduler<T extends TransactionExecutorThread<EObj
   /**
    * Creates a new {@link AbstractScheduler}.
    *
-   * @param multiModelEnvironment {@link VirtualModel}
+   * @param multiModelEnvironment            {@link VirtualModel}
    * @param maximumConcurrentNumberOfThreads int
-   * @param constraintsFile {@link Optional} of {@link Path}
+   * @param constraintsFile                  {@link Optional} of {@link Path}
+   * @param lockManager {@link LockManager}
    */
   protected AbstractScheduler(
       InternalVirtualModel multiModelEnvironment,
       int maximumConcurrentNumberOfThreads,
-      Optional<Path> constraintsFile) {
+      Optional<Path> constraintsFile,
+      LockManager<EObject> lockManager) {
     this.multiModelEnvironment = multiModelEnvironment;
     this.maximumConcurrentNumberOfThreads = maximumConcurrentNumberOfThreads;
     transactionThreadService = Executors.newFixedThreadPool(maximumConcurrentNumberOfThreads);
     this.constraintsFile = constraintsFile;
+    this.lockManager = lockManager;
   }
 
   /**

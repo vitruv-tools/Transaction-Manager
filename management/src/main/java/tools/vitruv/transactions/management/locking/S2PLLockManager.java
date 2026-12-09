@@ -63,6 +63,7 @@ public class S2PLLockManager extends LockManager<EObject> {
   /**
    * Acquires the locks that the {@link LockComputer} computes for {@code change}, see
    * {@link #acquireLocks(TransactionState, Collection)}.
+   * Waits for other transactions to release the required locks.
    *
    * @param transactionState - {@link TransactionState}
    * @param change - {@link EChange}
@@ -83,8 +84,9 @@ public class S2PLLockManager extends LockManager<EObject> {
    * <p>While waiting, the transaction's wait-for edges point to the blocking transactions. If a
    * new edge closes a cycle, the {@link VictimSelectionStrategy} chooses a victim: if that is
    * {@code transactionState}, this call throws {@link DeadlockVictimException}; otherwise the
-   * victim's own waiting call throws it. A victim must undo its changes and end with
-   * {@code committed = false}, which releases its locks and wakes the waiting transactions.
+   * victim's own waiting call throws it. A victim must undo its changes and then release its locks
+   * to wake the waiting transactions: either it ends with {@code committed = false}, or it
+   * releases them without shrinking and runs again.
    *
    * @param transactionState - {@link TransactionState}
    * @param locks - {@link Collection}
