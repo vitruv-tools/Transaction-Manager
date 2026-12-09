@@ -5,11 +5,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import org.eclipse.emf.ecore.EObject;
+import tools.vitruv.change.atomic.EChange;
+import tools.vitruv.change.atomic.uuid.Uuid;
+import tools.vitruv.change.composite.description.VitruviusChange;
+import tools.vitruv.change.composite.description.VitruviusChangeFactory;
+import tools.vitruv.change.propagation.ChangePropagationStatus;
+import tools.vitruv.change.propagation.PropagationAbortedException;
+import tools.vitruv.change.propagation.PropagationReport;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.TransactionStatus;
 import tools.vitruv.transactions.management.locking.deadlock.DeadlockVictimException;
-import tools.vitruv.transactions.management.scheduling.ChangeApplicationFailedException;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 import tools.vitruv.transactions.management.scheduling.TransactionExecutorThread;
 import tools.vitruv.transactions.management.scheduling.VitruviusTransactionExecutorThread;
@@ -25,15 +31,27 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
    * Blocking lock manager.
    */
   private final S2PLLockManager lockManager;
+  /**
+   * Propagates the change under an {@link S2PLStepGuard}.
+   */
+  private final GuardedPropagator propagation;
+  /**
+   * Computes the locks of the propagation steps.
+   */
+  private final LockComputer stepLockComputer;
 
   /**
-   * Creates a new {@link S2PLThread}.
+   * Creates a new {@link S2PLThread}, which propagates the transaction's change through the
+   * consistency preservation rules, locking each step ({@link S2PLStepGuard}).
    *
    * @param transactionState       {@link TransactionState}
    * @param observers {@link List} of {@link SchedulingEventObserver}s
    * @param multiModelEnvironment  {@link InternalVirtualModel}
    * @param constraintsFile Path
    * @param constraintCheckingLock {@link ReentrantReadWriteLock}
+   * @param lockManager {@link S2PLLockManager}
+   * @param propagation {@link GuardedPropagator}
+   * @param stepLockComputer {@link LockComputer} for the propagation steps
    */
   protected S2PLThread(
       TransactionState<EObject> transactionState,
@@ -41,88 +59,79 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
       InternalVirtualModel multiModelEnvironment,
       Optional<Path> constraintsFile,
       ReentrantReadWriteLock constraintCheckingLock,
-      S2PLLockManager lockManager) {
+      S2PLLockManager lockManager,
+      GuardedPropagator propagation,
+      LockComputer stepLockComputer) {
     super(transactionState, observers, multiModelEnvironment, constraintsFile, constraintCheckingLock);
     this.lockManager = lockManager;
+    this.propagation = propagation;
+    this.stepLockComputer = stepLockComputer;
   }
 
   /**
-   * Runs the scheduling algorithm, with the following steps.
+   * Runs the scheduling algorithm: the change of the {@link TransactionState} is applied and
+   * propagated through the consistency preservation rules, see {@link #callWithPropagation()}.
    *
-   * <ol>
-   *   <li>Go through each operation in the original {@link TransactionState}.</li>
-   *   <li>Wait for each operation to acquire the relevant locks, then apply it.</li>
-   *   <li>When an operation cannot be applied/an exception is thrown, undo the entire transaction
-   *       and return {@link TransactionStatus#ABORTED}.</li>
-   *   <li>When the transaction is chosen as deadlock victim, it becomes
-   *       {@link TransactionStatus#DEADLOCK_VICTIM}, undoes its operations, releases its locks and
-   *       becomes {@link TransactionStatus#BLOCKED}. The result lists the transaction itself as
-   *       unblocked, so that the scheduler restarts it.</li>
-   *   <li>Otherwise, run change propagation:</li>
-   * </ol>
+   * <ul>
+   *   <li>When the propagation fails or violates a constraint, its changes are reverted and the
+   *       result is {@link TransactionStatus#ABORTED}.</li>
+   *   <li>When the transaction is chosen as deadlock victim, its changes are reverted, it
+   *       releases its locks and becomes {@link TransactionStatus#BLOCKED}. The result lists the
+   *       transaction itself as unblocked, so that the scheduler restarts it.</li>
+   *   <li>Otherwise, it becomes {@link TransactionStatus#COMMITED}.</li>
+   * </ul>
    *
    * @return result {@link TransactionExecutorThread.Result} result contains the {@link
-   *     TransactionStatus} described above, and in the case of {@link TransactionStatus#COMMITED},
-   *     also the unblocked transactions.
-   * @throws Exception
+   *     TransactionStatus} described above, and in the case of {@link TransactionStatus#COMMITED}
+   *     or {@link TransactionStatus#ABORTED}, also the unblocked transactions.
    */
   @Override
-  public Result<EObject> call() throws Exception {
+  public Result<EObject> call() {
     startExecutionOfEChanges();
     observers.forEach(observer -> observer.observeRunning(transactionState));
     transactionState.setToRunning();
+    return callWithPropagation();
+  }
 
-    // Execute the first part of the transaction, i.e. the user changes
+  /**
+   * Runs the transaction through the propagation of its change: the propagator applies the
+   * change and runs the consistency preservation rules, and the {@link S2PLStepGuard} acquires
+   * the locks before each piece of work. The propagator reverts the changes of a propagation that
+   * does not complete, before this thread releases the locks.
+   *
+   * <p>The consistency check runs as commit action of the propagator, i.e. while the locks are
+   * held. It does not take the read side of the constraint checking lock for the application of
+   * the changes, as the propagator applies them itself.
+   *
+   * <p>TODO The user interactions of a halted propagation are not passed on when the transaction
+   * restarts, so the user is asked again.
+   */
+  private Result<EObject> callWithPropagation() {
+    var guard = new S2PLStepGuard(
+        transactionState, lockManager, stepLockComputer, multiModelEnvironment.getUuidResolver());
+    PropagationReport report;
     try {
-      while (transactionState.wantsToAcquireLocks()) {
-        var nextOperation = transactionState.peekNextOperationForExecutionChecking();
-        lockManager.acquireLocksFor(transactionState, nextOperation);
-        transactionState.markNextOperationAsExecutable();
-        super.applyEChangeForward();
-      }
-    } catch (DeadlockVictimException e) {
-      // Undo everything, release the locks (the transaction acquires them again) and restart.
-      // The operation whose locks were requested was only peeked at, so nothing is discarded.
-      transactionState.markAsDeadlockVictim();
-      observers.forEach(observer -> observer.observeMarkAsDeadlockVictim(transactionState));
-      while (transactionState.hasOperationsToInvert()) {
-        super.applyEChangeBackward();
-      }
+      report = propagation.propagate(toUuidChange(), guard, propagated -> checkConsistency());
+    } catch (RuntimeException e) {
+      // Failed rule or violated constraint: reverted by the propagator, nothing can be done
+      // except retry
+      return abortAfterPropagation();
+    } finally {
       finishExecutionOfEChanges();
-      lockManager.releaseAllLocks(transactionState, false);
-      transactionState.setToBlockedAfterDeadlock();
-      // The victim is its own unblocked transaction, which the scheduler resubmits
-      return new Result<>(TransactionStatus.BLOCKED, List.of(transactionState));
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      transactionState.markAsDeadlockVictim();
-      observers.forEach(observer -> observer.observeMarkAsDeadlockVictim(transactionState));
-      while (transactionState.hasOperationsToInvert()) {
-        super.applyEChangeBackward();
-      }
-      finishExecutionOfEChanges();
-      lockManager.releaseAllLocks(transactionState, true);
-      transactionState.setToAborted();
-      return new Result<>(
-          TransactionStatus.BLOCKED,
-          List.of(transactionState));
-    } catch (ChangeApplicationFailedException c) {
-      // Non-applicable changes imply transaction abort, nothing can be done except retry
-      transactionState.setToAborting();
-      observers.forEach(observer -> observer.observeAbort(transactionState));
-      // The failing operation was taken for execution, but not applied
-      undoAllEChanges();
-
-      lockManager.releaseAllLocks(transactionState, true);
-      transactionState.setToAborted();
-      return new Result<>(
-          TransactionStatus.ABORTED,
-          lockManager.abort(transactionState));
     }
 
-    // TODO Apply CPRs
+    if (report.abort() != null) {
+      return restartAfterPropagation(report.abort());
+    }
+    if (report.status() != ChangePropagationStatus.SUCCEEDED) {
+      return abortAfterPropagation();
+    }
 
-    // Commit Case
+    // Mark all operations as executed; use for being compatible with C2PL
+    while (transactionState.wantsToAcquireLocks()) {
+      transactionState.peekNextOperationForExecutionChecking();
+      transactionState.markNextOperationAsExecutable();
+    }
     transactionState.setToCommited();
     observers.forEach(observer -> observer.observeCommit(transactionState));
     lockManager.releaseAllLocks(transactionState, true);
@@ -131,15 +140,40 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
         lockManager.commit(transactionState));
   }
 
-  private void undoAllEChanges() throws ChangeApplicationFailedException {
-    // Throw away failing operation
-    if (transactionState.hasOperationsToInvert()) {
-      transactionState.getNextInverseOperation();
+  private Result<EObject> abortAfterPropagation() {
+    transactionState.setToAborting();
+    observers.forEach(observer -> observer.observeAbort(transactionState));
+    lockManager.releaseAllLocks(transactionState, true);
+    transactionState.setToAborted();
+    return new Result<>(
+        TransactionStatus.ABORTED,
+        lockManager.abort(transactionState));
+  }
+
+  /**
+   * The propagation was aborted by the guard, which reverted it: the transaction was chosen as
+   * deadlock victim, or interrupted while it waited. It releases its locks and is resubmitted.
+   */
+  private Result<EObject> restartAfterPropagation(PropagationAbortedException abort) {
+    transactionState.markAsDeadlockVictim();
+    observers.forEach(observer -> observer.observeMarkAsDeadlockVictim(transactionState));
+    lockManager.releaseAllLocks(transactionState, false);
+    if (abort.getCause() instanceof DeadlockVictimException) {
+      transactionState.setToBlockedAfterDeadlock();
+    } else {
+      transactionState.setToBlocked();
     }
-    // Undo all previous operations
-    while (transactionState.hasOperationsToInvert()) {
-      super.applyEChangeBackward();
-    }
-    finishExecutionOfEChanges();
+    return new Result<>(TransactionStatus.BLOCKED, List.of(transactionState));
+  }
+
+  /**
+   * The change of the transaction with {@link Uuid}s instead of elements, as the propagator
+   * applies it. Elements that the change creates get a new {@link Uuid}.
+   */
+  private VitruviusChange<Uuid> toUuidChange() {
+    List<EChange<Uuid>> changes = transactionState.getUnderlyingChange().getEChanges().stream()
+        .map(this::assignUuidToEChange)
+        .toList();
+    return VitruviusChangeFactory.getInstance().createTransactionalChange(changes);
   }
 }

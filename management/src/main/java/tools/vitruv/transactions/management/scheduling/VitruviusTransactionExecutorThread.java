@@ -109,7 +109,7 @@ public abstract class VitruviusTransactionExecutorThread
    * @return {@link EChange}
    * @see VitruviusTransactionExecutorThread#applyEChangeForward()
    */
-  private EChange<Uuid> assignUuidToEChange(EChange<EObject> resolvedChange) {
+  protected EChange<Uuid> assignUuidToEChange(EChange<EObject> resolvedChange) {
     return AtomicEChangeResolverHelper.resolveChange(
             resolvedChange,
             eObject -> {
