@@ -29,5 +29,10 @@ public enum TransactionStatus {
   /**
    * Transactions has been aborted.
    */
-  ABORTED
+  ABORTED,
+  /**
+   * Transaction was chosen to break a deadlock.
+   * It undoes its executed operations and then becomes {@link #BLOCKED}, to be restarted.
+   */
+  DEADLOCK_VICTIM
 }

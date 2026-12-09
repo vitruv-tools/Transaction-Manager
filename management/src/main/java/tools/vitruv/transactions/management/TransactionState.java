@@ -92,6 +92,35 @@ public class TransactionState<E> {
   }
 
   /**
+   * Sets a {@code RUNNING} transaction to {@code DEADLOCK_VICTIM}.
+   * The transaction then has to undo its executed operations, see
+   * {@link #setToBlockedAfterDeadlock()}.
+   */
+  public synchronized void markAsDeadlockVictim() {
+    checkState(status == TransactionStatus.RUNNING,
+        "Can only choose a running transaction as deadlock victim, but this transaction is %s!",
+        status);
+    status = TransactionStatus.DEADLOCK_VICTIM;
+  }
+
+  /**
+   * Sets a {@code DEADLOCK_VICTIM} that has undone all its operations to {@code BLOCKED}, and
+   * rewinds the executability checks to the first operation, so that the restarted transaction
+   * begins from scratch.
+   */
+  public synchronized void setToBlockedAfterDeadlock() {
+    checkState(status == TransactionStatus.DEADLOCK_VICTIM,
+        "Can only restart a deadlock victim, but this transaction is %s!", status);
+    checkState(!hasOperationsToInvert(), "Some operations still need to be inverted!");
+    while (operationToTestPointer.hasPrevious()) {
+      operationToTestPointer.previous();
+    }
+    peeking = null;
+    operationTestIndex = -1;
+    status = TransactionStatus.BLOCKED;
+  }
+
+  /**
    * Sets a {@code RUNNING} or {@code BLOCKING} transaction to {@code ABORTING}.
    */
   public synchronized void setToAborting() {
@@ -174,7 +203,8 @@ public class TransactionState<E> {
    * @return boolean
    */
   public synchronized boolean hasOperationsToInvert() {
-    return status == TransactionStatus.ABORTING && operationExecuteIndex >= 0;
+    return (status == TransactionStatus.ABORTING || status == TransactionStatus.DEADLOCK_VICTIM)
+        && operationExecuteIndex >= 0;
   }
 
   /**
@@ -203,8 +233,9 @@ public class TransactionState<E> {
    * @return {@link EChange}.
    */
   public synchronized EChange<E> getNextInverseOperation() {
-    checkState(status == TransactionStatus.ABORTING,
-        "Can only invert operations when aborting a transaction!");
+    checkState(status == TransactionStatus.ABORTING
+            || status == TransactionStatus.DEADLOCK_VICTIM,
+        "Can only invert operations when aborting a transaction or for a deadlock victim!");
     checkState(hasOperationsToInvert(),
         "All operations have been inverted already!");
     var operationToInvert = operationToExecutePointer.previous();

@@ -29,10 +29,15 @@ public class TransactionStatusTracker<E> implements SchedulingEventObserver<E> {
   private final ConcurrentMap<TransactionState<E>, Boolean> abortedTransactions
       = new ConcurrentHashMap<>();
 
+  @Getter
+  private final ConcurrentMap<TransactionState<E>, Boolean> deadlockVictimTransactions
+      = new ConcurrentHashMap<>();
+
   /**
    * Clears the state of observed transactions.
    */
   public void clear() {
+    deadlockVictimTransactions.clear();
     activeTransactions.clear();
     commitedTransactions.clear();
     abortedTransactions.clear();
@@ -55,6 +60,14 @@ public class TransactionStatusTracker<E> implements SchedulingEventObserver<E> {
         "Trying to abort a transaction that is not running!");
     abortedTransactions.put(aborting, true);
     LOGGER.info("Aborted transaction {}", aborting);
+  }
+
+  @Override
+  public void observeMarkAsDeadlockVictim(TransactionState<E> victim) {
+    checkState(activeTransactions.remove(victim),
+        "Trying to choose a transaction as deadlock victim that is not running!");
+    deadlockVictimTransactions.put(victim, true);
+    LOGGER.info("Transaction {} was chosen as deadlock victim", victim);
   }
 
   @Override

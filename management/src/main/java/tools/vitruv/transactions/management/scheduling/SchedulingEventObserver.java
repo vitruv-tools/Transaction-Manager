@@ -72,4 +72,12 @@ public interface SchedulingEventObserver<E> {
    * @param aborting {@link TransactionState}
    */
   default void observeAbort(TransactionState<E> aborting) {}
+
+  /**
+   * Observe that a transaction was chosen as deadlock victim. It undoes its operations and is
+   * restarted.
+   *
+   * @param victim {@link TransactionState}
+   */
+  default void observeMarkAsDeadlockVictim(TransactionState<E> victim) {}
 }
