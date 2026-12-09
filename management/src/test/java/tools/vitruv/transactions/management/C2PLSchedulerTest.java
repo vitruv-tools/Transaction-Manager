@@ -196,7 +196,7 @@ class C2PLSchedulerTest {
 
     try (AllInterleavings interleavings =
              new AllInterleavingsBuilder()
-                 .withReportAsSummaryThreshold(100)
+                 .withReportAsSummaryThreshold(2)
                  .withTraceInterleaveActions()
                  .build("testFailingTransactionsNoneSucceeds")) {
       var interleavingCounter = 0;
