@@ -124,7 +124,7 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
       LOGGER.warn("Propagation of {} failed, aborting it", transactionState, e);
       // Failed rule or violated constraint: reverted by the propagator, nothing can be done
       // except retry
-      return abortAfterPropagation();
+      return abortAfterPropagation(e);
     } finally {
       finishExecutionOfEChanges();
     }
@@ -135,7 +135,7 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
     if (report.status() != ChangePropagationStatus.SUCCEEDED) {
       LOGGER.warn("Propagation of {} ended with {}, aborting it: {}",
           transactionState, report.status(), report.result());
-      return abortAfterPropagation();
+      return abortAfterPropagation(report.result().cause().orElse(null));
     }
 
     // Mark all operations as executed; use for being compatible with C2PL
@@ -151,9 +151,10 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
         lockManager.commit(transactionState));
   }
 
-  private Result<EObject> abortAfterPropagation() {
+  private Result<EObject> abortAfterPropagation(Throwable cause) {
     transactionState.setToAborting();
-    observers.forEach(observer -> observer.observeAbort(transactionState));
+    observers.forEach(observer ->
+        observer.observeAbort(transactionState, cause));
     lockManager.releaseAllLocks(transactionState, true);
     transactionState.setToAborted();
     return new Result<>(

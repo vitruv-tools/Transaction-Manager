@@ -79,7 +79,7 @@ public class TransactionPerformanceMeasurer<E> implements SchedulingEventObserve
    * @param aborting {@link TransactionState}
    */
   @Override
-  public void observeAbort(TransactionState<E> aborting) {
+  public void observeAbort(TransactionState<E> aborting, Throwable cause) {
     abortedTransactions.add(aborting);
     activeTransactions.remove(aborting);
   }

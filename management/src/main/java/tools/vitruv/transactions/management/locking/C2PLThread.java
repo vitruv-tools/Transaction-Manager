@@ -109,6 +109,7 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
 
     // Lock request succeeded, execute all operations and check consistency
     super.startExecutionOfEChanges();
+    Throwable exception = null;
     try {
       while (transactionState.hasExecutableOperations()) {
         super.applyEChangeForward();
@@ -119,6 +120,7 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
           "Failed to apply transaction {} due to {}, rolling back",
           transactionState,
           e);
+      exception = e;
       // An operation failed to execute, undo the transaction
       transactionState.setToAborting();
       // Throw away failing operation
@@ -138,8 +140,9 @@ public class C2PLThread extends VitruviusTransactionExecutorThread {
 
     var unblockedTransactions = new ArrayList<TransactionState<EObject>>();
     // Commit or abort
+    final Throwable cause = exception;
     if (transactionState.getStatus() == TransactionStatus.ABORTING) {
-      observers.forEach(observers -> observers.observeAbort(transactionState));
+      observers.forEach(observers -> observers.observeAbort(transactionState, cause));
       unblockedTransactions.addAll(lockManager.abort(transactionState));
       transactionState.setToAborted();
     } else {

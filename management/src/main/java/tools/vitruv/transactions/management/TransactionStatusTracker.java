@@ -55,7 +55,7 @@ public class TransactionStatusTracker<E> implements SchedulingEventObserver<E> {
   }
 
   @Override
-  public void observeAbort(TransactionState<E> aborting) {
+  public void observeAbort(TransactionState<E> aborting, Throwable cause) {
     checkState(activeTransactions.remove(aborting),
         "Trying to abort a transaction that is not running!");
     abortedTransactions.put(aborting, true);

@@ -70,8 +70,9 @@ public interface SchedulingEventObserver<E> {
    * Observe that a transaction is {@code aborting}, and may need to be executed again.
    *
    * @param aborting {@link TransactionState}
+   * @param cause {@link Throwable}
    */
-  default void observeAbort(TransactionState<E> aborting) {}
+  default void observeAbort(TransactionState<E> aborting, Throwable cause) {}
 
   /**
    * Observe that a transaction was chosen as deadlock victim. It undoes its operations and is
