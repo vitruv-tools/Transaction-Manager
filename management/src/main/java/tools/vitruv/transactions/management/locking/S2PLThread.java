@@ -4,6 +4,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.eclipse.emf.ecore.EObject;
 import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.atomic.uuid.Uuid;
@@ -27,6 +29,8 @@ import tools.vitruv.transactions.management.scheduling.VitruviusTransactionExecu
  * many threads as there are transactions that wait concurrently.
  */
 public class S2PLThread extends VitruviusTransactionExecutorThread {
+  private static final Logger LOGGER = LogManager.getLogger(S2PLThread.class);
+
   /**
    * Blocking lock manager.
    */
@@ -62,7 +66,11 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
       S2PLLockManager lockManager,
       GuardedPropagator propagation,
       LockComputer stepLockComputer) {
-    super(transactionState, observers, multiModelEnvironment, constraintsFile, constraintCheckingLock);
+    super(transactionState,
+        observers,
+        multiModelEnvironment,
+        constraintsFile,
+        constraintCheckingLock);
     this.lockManager = lockManager;
     this.propagation = propagation;
     this.stepLockComputer = stepLockComputer;
@@ -113,6 +121,7 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
     try {
       report = propagation.propagate(toUuidChange(), guard, propagated -> checkConsistency());
     } catch (RuntimeException e) {
+      LOGGER.warn("Propagation of {} failed, aborting it", transactionState, e);
       // Failed rule or violated constraint: reverted by the propagator, nothing can be done
       // except retry
       return abortAfterPropagation();
@@ -124,6 +133,8 @@ public class S2PLThread extends VitruviusTransactionExecutorThread {
       return restartAfterPropagation(report.abort());
     }
     if (report.status() != ChangePropagationStatus.SUCCEEDED) {
+      LOGGER.warn("Propagation of {} ended with {}, aborting it: {}",
+          transactionState, report.status(), report.result());
       return abortAfterPropagation();
     }
 

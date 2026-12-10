@@ -8,7 +8,7 @@
     copyrightFields="false" operationReflection="true" importOrganizing="true">
   <foreignModel>model.ecore</foreignModel>
   <testsDirectory xsi:nil="true"/>
-  <genPackages prefix="Model" basePackage="tools.vitruv.methodologisttemplate.model"
+  <genPackages prefix="Model" basePackage="methodologisttemplate.model"
       disposableProviderFactory="true" ecorePackage="model.ecore#/">
     <genClasses ecoreClass="model.ecore#//Component">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute model.ecore#//Component/name"/>

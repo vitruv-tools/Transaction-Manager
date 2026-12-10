@@ -3,7 +3,7 @@ import java.io.File;
 
 import tools.vitruv.change.atomic.eobject.CreateEObject;
 import tools.vitruv.change.atomic.TypeInferringAtomicEChangeFactory;
-import tools.vitruv.methodologisttemplate.model.model2.Root;
+import methodologisttemplate.model.model2.Root;
 
 import "http://vitruv.tools/methodologisttemplate/model" as model
 import "http://vitruv.tools/methodologisttemplate/model2" as model2
@@ -120,6 +120,7 @@ routine createAndInsertProtocol(model::System system, model::Protocol protocol) 
     }
     update {
     	mStandard.name = protocol.name
+    	mRoot.standards.add(mStandard)
     	addCorrespondenceBetween(protocol, mStandard)
     }
 }

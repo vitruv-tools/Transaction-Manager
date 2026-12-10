@@ -28,8 +28,7 @@
   <!-- Modules -->
   <modules>
     <module>management</module>
-    <!-- Case Study is disabled for now -->
-    <!-- <module>Vitruv-Case-Study-Transactions</module>-->
+    <module>Vitruv-Case-Study-Transactions</module>
   </modules>
 
   <build>

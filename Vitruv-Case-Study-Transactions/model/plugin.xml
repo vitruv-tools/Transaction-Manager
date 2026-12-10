@@ -10,7 +10,7 @@
       <!-- @generated model -->
       <package
             uri="http://vitruv.tools/methodologisttemplate/model"
-            class="tools.vitruv.methodologisttemplate.model.model.ModelPackage"
+            class="methodologisttemplate.model.model.ModelPackage"
             genModel="src/main/ecore/model.genmodel"/>
    </extension>
 
@@ -18,7 +18,7 @@
       <!-- @generated model2 -->
       <package
             uri="http://vitruv.tools/methodologisttemplate/model2"
-            class="tools.vitruv.methodologisttemplate.model.model2.Model2Package"
+            class="methodologisttemplate.model.model2.Model2Package"
             genModel="src/main/ecore/model2.genmodel"/>
    </extension>
 

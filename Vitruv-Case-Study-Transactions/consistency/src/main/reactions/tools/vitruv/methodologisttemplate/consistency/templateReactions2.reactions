@@ -1,0 +1,119 @@
+
+// Epic 1 (model2 → model): user interactions when mirroring Root changes into System.
+// Point 1: Entity → component type (single-choice).
+// Point 2: Link → supported protocols (multi-select existing or create new via text input).
+
+import "http://vitruv.tools/methodologisttemplate/model" as m1
+import "http://vitruv.tools/methodologisttemplate/model2" as m2
+
+reactions: model2ToModel
+in reaction to changes in m2
+execute actions in m1
+
+reaction EntityInsertedIntoRoot {
+	after element m2::Entity inserted in m2::Root[entities]
+	call createAndInsertComponent(affectedEObject, newValue)
+}
+
+reaction EntityReplacedInRoot {
+	after element m2::Entity replaced at m2::Root[entities]
+	call createAndInsertComponent(affectedEObject, newValue)
+}
+
+reaction LinkInsertedIntoRoot {
+	after element m2::Link inserted in m2::Root[links]
+	call createAndInsertSystemLink(affectedEObject, newValue)
+}
+
+reaction LinkReplacedInRoot {
+	after element m2::Link replaced at m2::Root[links]
+	call createAndInsertSystemLink(affectedEObject, newValue)
+}
+
+reaction EntityInsertedIntoModel2Link {
+	after element m2::Entity inserted in m2::Link[entities]
+	call addComponentToSystemLink(affectedEObject, newValue)
+}
+
+routine createAndInsertComponent(m2::Root mRoot, m2::Entity entity) {
+	match {
+		require absence of m1::Component corresponding to entity
+		val system = retrieve m1::System corresponding to mRoot
+	}
+	update {
+        val component = methodologisttemplate.model.model.ModelFactory.eINSTANCE.createComponent()
+        component.name = entity.name
+        addCorrespondenceBetween(component, entity)
+        system.components.add(component)
+	}
+}
+
+routine createAndInsertSystemLink(m2::Root mRoot, m2::Link mLink) {
+	match {
+		require absence of m1::Link corresponding to mLink
+		val system = retrieve m1::System corresponding to mRoot
+	}
+	create {
+		val link = new m1::Link
+	}
+	update {
+		// Correspondence before containment so LinkInsertedIntoSystem does not create a second Root Link / ask for speed.
+		addCorrespondenceBetween(link, mLink)
+		system.links.add(link)
+		assignProtocolToSystemLink(system, link)
+	}
+}
+
+routine assignProtocolToSystemLink(m1::System system, m1::Link link) {
+	update {
+		if (system.protocols.empty) {
+			val protocol = methodologisttemplate.model.model.ModelFactory.eINSTANCE.createProtocol()
+			protocol.name = "FOOBAR"
+			system.protocols.add(protocol)
+			link.protocol = protocol
+		} else {
+			val modeIndex = userInteractor.getSingleSelectionDialogBuilder()
+				.message("How should protocols be assigned to the new System link?")
+				.choices(#[ "Select existing protocols", "Create a new protocol" ])
+				.title("Link protocols")
+				.positiveButtonText("OK")
+				.negativeButtonText("Cancel")
+				.startInteraction()
+			if (modeIndex == 0) {
+				val protocolChoices = newArrayList
+				for (protocol : system.protocols) {
+					protocolChoices.add(protocol.name)
+				}
+				val selectedIndices = userInteractor.getSingleSelectionDialogBuilder()
+					.message("Select one protocol supported by this link:")
+					.choices(protocolChoices)
+					.title("Supported protocols")
+					.positiveButtonText("OK")
+					.negativeButtonText("Cancel")
+					.startInteraction()
+				link.protocol = system.protocols.get(selectedIndices)
+			} else {
+				val protocolName = userInteractor.getTextInputDialogBuilder()
+					.message("Enter a name for the new protocol supported by this link:")
+					.title("New protocol")
+					.positiveButtonText("OK")
+					.negativeButtonText("Cancel")
+					.startInteraction()
+				val protocol = methodologisttemplate.model.model.ModelFactory.eINSTANCE.createProtocol()
+				protocol.name = protocolName.trim()
+				system.protocols.add(protocol)
+				link.protocol = protocol
+			}
+		}
+	}
+}
+
+routine addComponentToSystemLink(m2::Link mLink, m2::Entity entity) {
+	match {
+		val link = retrieve m1::Link corresponding to mLink
+		val component = retrieve m1::Component corresponding to entity
+	}
+	update {
+		link.components.add(component)
+	}
+}
