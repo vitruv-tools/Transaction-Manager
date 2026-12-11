@@ -28,6 +28,7 @@ replay_pid*
 
 # IntelliJ
 .idea/
+*.iml
 
 # Maven
 target/
@@ -43,3 +44,10 @@ plugin.properties
 
 # Xtext
 .antlr-generator-*-patch.jar
+
+# Claude
+CLAUDE*.md
+
+# Vitruvius
+*._trace
+*/src-gen/mir/*

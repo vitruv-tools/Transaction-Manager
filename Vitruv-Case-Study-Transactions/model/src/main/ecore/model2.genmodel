@@ -5,11 +5,12 @@
     importerID="org.eclipse.emf.importer.ecore" complianceLevel="17.0" copyrightFields="false"
     operationReflection="true" importOrganizing="true">
   <foreignModel>model2.ecore</foreignModel>
-  <genPackages prefix="Model2" basePackage="tools.vitruv.methodologisttemplate.model"
+  <genPackages prefix="Model2" basePackage="methodologisttemplate.model"
       disposableProviderFactory="true" ecorePackage="model2.ecore#/">
     <genClasses ecoreClass="model2.ecore#//Root">
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference model2.ecore#//Root/entities"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference model2.ecore#//Root/links"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference model2.ecore#//Root/standards"/>
     </genClasses>
     <genClasses ecoreClass="model2.ecore#//Entity">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute model2.ecore#//Entity/name"/>
