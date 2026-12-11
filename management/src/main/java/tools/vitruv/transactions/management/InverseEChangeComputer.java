@@ -10,6 +10,7 @@ import tools.vitruv.change.atomic.eobject.EobjectFactory;
 import tools.vitruv.change.atomic.feature.attribute.ReplaceSingleValuedEAttribute;
 import tools.vitruv.change.atomic.feature.reference.InsertEReference;
 import tools.vitruv.change.atomic.feature.reference.RemoveEReference;
+import tools.vitruv.change.atomic.feature.reference.ReplaceSingleValuedEReference;
 import tools.vitruv.change.atomic.root.InsertRootEObject;
 import tools.vitruv.change.atomic.root.RemoveRootEObject;
 
@@ -44,12 +45,20 @@ public class InverseEChangeComputer {
       newCreateEObjectChange.setAffectedEObjectType(delete.getAffectedEObjectType());
       return (EChange<E>) newCreateEObjectChange;
     }
-    if (input instanceof ReplaceSingleValuedEAttribute<E, ?> replace) {
+    if (input instanceof ReplaceSingleValuedEAttribute<E, ?> replaceAttr) {
       return eChangeFactory.createReplaceSingleAttributeChange(
-          replace.getAffectedElement(),
-          replace.getAffectedFeature(),
-          replace.getNewValue(),
-          replace.getOldValue()
+          replaceAttr.getAffectedElement(),
+          replaceAttr.getAffectedFeature(),
+          replaceAttr.getNewValue(),
+          replaceAttr.getOldValue()
+      );
+    }
+    if (input instanceof ReplaceSingleValuedEReference<E> replaceRef) {
+      return eChangeFactory.createReplaceSingleReferenceChange(
+          replaceRef.getAffectedElement(),
+          replaceRef.getAffectedFeature(),
+          replaceRef.getNewValue(),
+          replaceRef.getOldValue()
       );
     }
     if (input instanceof InsertEReference<E> insert) {

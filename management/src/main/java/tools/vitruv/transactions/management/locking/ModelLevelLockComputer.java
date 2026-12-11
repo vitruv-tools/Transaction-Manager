@@ -8,6 +8,7 @@ import tools.vitruv.change.atomic.eobject.DeleteEObject;
 import tools.vitruv.change.atomic.feature.attribute.ReplaceSingleValuedEAttribute;
 import tools.vitruv.change.atomic.feature.reference.InsertEReference;
 import tools.vitruv.change.atomic.feature.reference.RemoveEReference;
+import tools.vitruv.change.atomic.feature.reference.ReplaceSingleValuedEReference;
 import tools.vitruv.change.atomic.root.InsertRootEObject;
 import tools.vitruv.change.atomic.root.RemoveRootEObject;
 
@@ -61,6 +62,13 @@ public final class ModelLevelLockComputer implements LockComputer {
           new ElementLock<>(r.getAffectedElement(), LockMode.INTENTION_EXCLUSIVE),
           new ElementLock<>(r.getOldValue(), LockMode.INTENTION_EXCLUSIVE),
           new FeatureLock<>(r.getAffectedElement(), r.getAffectedFeature())
+      );
+    }
+    if (change instanceof ReplaceSingleValuedEReference<EObject> rs) {
+      return List.of(
+          new ElementLock<>(rs.getAffectedElement(), LockMode.INTENTION_EXCLUSIVE),
+          new ElementLock<>(rs.getOldValue(), LockMode.INTENTION_EXCLUSIVE),
+          new FeatureLock<>(rs.getAffectedElement(), rs.getAffectedFeature())
       );
     }
     if (change instanceof InsertRootEObject<EObject> iR) {
