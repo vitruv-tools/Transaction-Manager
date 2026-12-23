@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<genmodel:GenModel xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+    xmlns:genmodel="http://www.eclipse.org/emf/2002/GenModel" modelDirectory="/tools.vitruv.methodologisttemplate.model/target/generated-sources/ecore"
+    modelPluginID="tools.vitruv.methodologisttemplate.model" modelName="Labelgraph4" rootExtendsClass="org.eclipse.emf.ecore.impl.MinimalEObjectImpl$Container"
+    importerID="org.eclipse.emf.importer.ecore" complianceLevel="17.0" copyrightFields="false"
+    operationReflection="true" importOrganizing="true">
+  <foreignModel>labelgraph4.ecore</foreignModel>
+  <genPackages prefix="Labelgraph4" basePackage="graphmodel"
+      disposableProviderFactory="true" ecorePackage="labelgraph4.ecore#/">
+    <genEnums typeSafeEnumCompatible="false" ecoreEnum="labelgraph4.ecore#//Label">
+      <genEnumLiterals ecoreEnumLiteral="labelgraph4.ecore#//Label/GREY"/>
+      <genEnumLiterals ecoreEnumLiteral="labelgraph4.ecore#//Label/GREEN"/>
+      <genEnumLiterals ecoreEnumLiteral="labelgraph4.ecore#//Label/ORANGE"/>
+      <genEnumLiterals ecoreEnumLiteral="labelgraph4.ecore#//Label/BLUE"/>
+    </genEnums>
+    <genClasses ecoreClass="labelgraph4.ecore#//Graph">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference labelgraph4.ecore#//Graph/nodes"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference labelgraph4.ecore#//Graph/edges"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute labelgraph4.ecore#//Graph/id"/>
+    </genClasses>
+    <genClasses ecoreClass="labelgraph4.ecore#//Node">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute labelgraph4.ecore#//Node/name"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute labelgraph4.ecore#//Node/id"/>
+    </genClasses>
+    <genClasses ecoreClass="labelgraph4.ecore#//Edge">
+      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference labelgraph4.ecore#//Edge/nodes"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute labelgraph4.ecore#//Edge/id"/>
+    </genClasses>
+    <genClasses ecoreClass="labelgraph4.ecore#//SimpleNode">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute labelgraph4.ecore#//SimpleNode/label"/>
+    </genClasses>
+    <genClasses ecoreClass="labelgraph4.ecore#//Region">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference labelgraph4.ecore#//Region/graph"/>
+    </genClasses>
+  </genPackages>
+</genmodel:GenModel>

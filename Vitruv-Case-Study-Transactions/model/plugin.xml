@@ -22,4 +22,44 @@
             genModel="src/main/ecore/model2.genmodel"/>
    </extension>
 
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated labelgraph1 -->
+      <package
+            uri="http://st.tud.de/labelgraph1"
+            class="graphmodel.labelgraph1.Labelgraph1Package"
+            genModel="src/main/ecore/labelgraph1.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated labelgraph2 -->
+      <package
+            uri="http://st.tud.de/labelgraph2"
+            class="graphmodel.labelgraph2.Labelgraph2Package"
+            genModel="src/main/ecore/labelgraph2.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated labelgraph3 -->
+      <package
+            uri="http://st.tud.de/labelgraph3"
+            class="graphmodel.labelgraph3.Labelgraph3Package"
+            genModel="src/main/ecore/labelgraph3.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated labelgraph4 -->
+      <package
+            uri="http://st.tud.de/labelgraph4"
+            class="graphmodel.labelgraph4.Labelgraph4Package"
+            genModel="src/main/ecore/labelgraph4.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated labelgraph5 -->
+      <package
+            uri="http://st.tud.de/labelgraph5"
+            class="graphmodel.labelgraph5.Labelgraph5Package"
+            genModel="src/main/ecore/labelgraph5.genmodel"/>
+   </extension>
+
 </plugin>
