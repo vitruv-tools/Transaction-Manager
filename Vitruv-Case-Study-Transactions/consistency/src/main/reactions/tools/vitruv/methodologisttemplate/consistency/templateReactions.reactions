@@ -1,8 +1,13 @@
 
 import java.io.File;
 
+import tools.vitruv.change.atomic.eobject.CreateEObject;
+import tools.vitruv.change.atomic.TypeInferringAtomicEChangeFactory;
+import methodologisttemplate.model.model2.Root;
+
 import "http://vitruv.tools/methodologisttemplate/model" as model
 import "http://vitruv.tools/methodologisttemplate/model2" as model2
+
 
 reactions: model2Model2
 in reaction to changes in model
@@ -13,30 +18,39 @@ execute actions in model2
 // and a correspondence should be added (see the called routine)
 reaction SystemInsertedAsRoot {
 	after element model::System inserted as root
-  // newValue refers to the newly inserted element of type System (provided by the reactions runtime environment at runtime)
+    // newValue refers to the newly inserted element of type System (provided by the reactions runtime environment at runtime)
 	call createAndRegisterRoot(newValue)
 }
 
 routine createAndRegisterRoot(model::System system) {
 	match {
-    // we do only want to create a new corresponding Root if we not have one already and the old one has, e.g., only been moved
+        // we do only want to create a new corresponding Root if we not have one already and the old one has, e.g., only been moved
 		require absence of model2::Root corresponding to system
-	}
-  create {
-    // short way of using the respective Factory calls, which would be used in the update-block
-    val mRoot = new model2::Root
-  }
+    }
+    create {
+        // short way of using the respective Factory calls, which would be used in the update-block
+        val mRoot = new model2::Root
+    }
 	update {
-    // save the newly created Root element at the specified location
-    persistProjectRelative(system, mRoot, new File("").toString() + "example.model2")
-    // register the correspondence so we can find mRoot later, if we modify something in system and need to adapt mRoot accordingly
+        // Produce appropriate EChange
+        // "IssueCreate"
+        val CreateEObject<Root> createRootChange = 
+            TypeInferringAtomicEChangeFactory.getInstance().createCreateEObjectChange(mRoot);
+		System.out.println("Need to produce this change:");
+		System.out.println(createRootChange);
+		System.out.println("Execution state:");
+		System.out.println(getExecutionState().toString());
+        
+        // save the newly created Root element at the specified location
+        persistProjectRelative(system, mRoot, new File("").toString() + "example.model2")
+        // register the correspondence so we can find mRoot later, if we modify something in system and need to adapt mRoot accordingly
 		addCorrespondenceBetween(system, mRoot)
 	}
 }
 
 // a Component is mapped to an Entity in model2.
 reaction ComponentInsertedIntoSystem {
-  // the brackets [ ] are used to denote a reference inside a metaclass (see model.ecore line 23 in the model project)
+ 	 // the brackets [ ] are used to denote a reference inside a metaclass (see model.ecore line 23 in the model project)
 	after element model::Component inserted in model::System[components]
 	call createAndInsertEntity(affectedEObject, newValue)
 }
@@ -44,15 +58,15 @@ reaction ComponentInsertedIntoSystem {
 routine createAndInsertEntity(model::System system, model::Component component) {
 	match {
 		require absence of model2::Entity corresponding to component
-    // retrieve the mRoot we added a correspondence in the createAndRegisterRoot routine in the update block (line 33 in this file)
-    val mRoot = retrieve model2::Root corresponding to system
+		// retrieve the mRoot we added a correspondence in the createAndRegisterRoot routine in the update block (line 33 in this file)
+		val mRoot = retrieve model2::Root corresponding to system
 	}
-  create {
-    val entity = new model2::Entity
-  }
+	create {
+		val entity = new model2::Entity
+	}
 	update {
-    entity.name = component.name
-    mRoot.entities.add(entity)
+		entity.name = component.name
+		mRoot.entities.add(entity)
 		addCorrespondenceBetween(component, entity)
 	}
 }
@@ -106,6 +120,7 @@ routine createAndInsertProtocol(model::System system, model::Protocol protocol) 
     }
     update {
     	mStandard.name = protocol.name
+    	mRoot.standards.add(mStandard)
     	addCorrespondenceBetween(protocol, mStandard)
     }
 }
