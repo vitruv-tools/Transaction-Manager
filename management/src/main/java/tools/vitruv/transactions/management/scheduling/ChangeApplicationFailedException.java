@@ -18,7 +18,7 @@ public class ChangeApplicationFailedException extends Exception {
    * @param cause {@link Exception}, the underlying cause
    */
   public ChangeApplicationFailedException(EChange<?> change, Exception cause) {
-    super("Could not apply\n" + change + "\n due to: \n" + cause);
+    super("Could not apply" + change + "\n due to: \n" + cause);
     this.nonApplicableEChange = change;
   }
 }
